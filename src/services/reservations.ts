@@ -1,0 +1,186 @@
+import { supabase } from '@/lib/supabase';
+import type {
+  Reservation,
+  ReservationWithDetails,
+} from '@/types';
+
+const RESERVATION_SELECT = `
+  *,
+  member:members(
+    *,
+    profile:profiles(*)
+  ),
+  book:books(
+    id,
+    isbn,
+    title,
+    subtitle,
+    publisher,
+    publication_year,
+    cover_url,
+    created_at,
+    updated_at,
+    category:categories(id, name, description, created_at, updated_at)
+  )
+`;
+
+function unwrapOne<T>(
+  value: T | T[] | null | undefined,
+): T | null {
+  if (value == null) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function mapRow(
+  row: any,
+  allPending: Reservation[],
+): ReservationWithDetails {
+  const member = unwrapOne(row.member) as any;
+  const book = unwrapOne(row.book) as any;
+
+  const bookPending = allPending
+    .filter(
+      (r) =>
+        r.book_id === row.book_id &&
+        r.status === 'pending',
+    )
+    .sort(
+      (a, b) =>
+        new Date(a.reserved_at).getTime() -
+        new Date(b.reserved_at).getTime(),
+    );
+
+  const queue_position =
+    row.status === 'pending'
+      ? bookPending.findIndex(
+          (r) => r.id === row.id,
+        ) + 1
+      : 0;
+
+  return {
+    id: row.id,
+    member_id: row.member_id,
+    book_id: row.book_id,
+    reserved_at: row.reserved_at,
+    expires_at: row.expires_at,
+    status: row.status,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    queue_position,
+    member: {
+      ...member,
+      profile: unwrapOne(member?.profile),
+    },
+    book: {
+      ...book,
+      category: unwrapOne(book?.category),
+    },
+  } as ReservationWithDetails;
+}
+
+export async function getAllReservations(
+  statuses: Array<Reservation['status']> = [
+    'pending',
+    'fulfilled',
+    'cancelled',
+    'expired',
+  ],
+): Promise<ReservationWithDetails[]> {
+  const { data, error } = await supabase
+    .from('reservations')
+    .select(RESERVATION_SELECT)
+    .in('status', statuses)
+    .order('reserved_at', { ascending: true });
+
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as any[];
+
+  const plain: Reservation[] = rows.map((r) => ({
+    id: r.id,
+    member_id: r.member_id,
+    book_id: r.book_id,
+    reserved_at: r.reserved_at,
+    expires_at: r.expires_at,
+    status: r.status,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  }));
+
+  return rows.map((row) =>
+    mapRow(row, plain),
+  );
+}
+
+export async function getMyReservations(): Promise<
+  ReservationWithDetails[]
+> {
+  const { data, error } = await supabase
+    .from('reservations')
+    .select(RESERVATION_SELECT)
+    .order('reserved_at', { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as any[];
+
+  const plain: Reservation[] = rows.map((r) => ({
+    id: r.id,
+    member_id: r.member_id,
+    book_id: r.book_id,
+    reserved_at: r.reserved_at,
+    expires_at: r.expires_at,
+    status: r.status,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  }));
+
+  return rows.map((row) =>
+    mapRow(row, plain),
+  );
+}
+
+export async function createReservation(
+  bookId: string,
+  memberId?: string,
+): Promise<Reservation> {
+  const { data, error } = await supabase.rpc(
+    'create_reservation',
+    {
+      p_book_id: bookId,
+      p_member_id: memberId ?? null,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  return data as Reservation;
+}
+
+export async function cancelReservation(
+  reservationId: string,
+): Promise<void> {
+  const { error } = await supabase.rpc(
+    'cancel_reservation',
+    {
+      p_reservation_id: reservationId,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+}
+
+export async function getPendingReservationBookIds(): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('reservations')
+    .select('book_id')
+    .eq('status', 'pending');
+
+  if (error) throw new Error(error.message);
+
+  return Array.from(
+    new Set(
+      (data ?? []).map((row) => row.book_id),
+    ),
+  );
+}

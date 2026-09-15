@@ -1,266 +1,2097 @@
-import { Card, CardBody, CardHeader } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { StatCard } from '@/components/dashboard/StatCard';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRightLeft,
   BarChart3,
+  Bell,
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Clock3,
+  FileText,
+  FlaskConical,
+  IndianRupee,
+  RefreshCw,
   TrendingUp,
-  ArrowRight,
-  BookOpen as BookIcon,
-  CheckCircle2 as CheckIcon,
-  ArrowLeftRight as ArrowRightLeftIcon,
-  AlertTriangle as AlertIcon,
-  Users as UsersIcon,
-  BarChart3 as ChartIcon,
+  Users,
 } from 'lucide-react';
+
+import { Card, CardBody, CardHeader } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { formatRelativeTime } from '@/utils';
-import { canAccessView } from '@/lib/permissions';
+import { canAccessView, getRoleLabel } from '@/lib/permissions';
 import { useAuth } from '@/hooks/useAuth';
-import { getRoleLabel } from '@/lib/permissions';
-import type { ActivityEntry, DashboardStat, QuickAction, RoleId, ViewId } from '@/types';
+import { supabase } from '@/lib/supabase';
 
-const stats: DashboardStat[] = [
-  { id: 'total', label: 'Total Books', value: 4827, hint: 'Across 12 categories', icon: BookIcon, tone: 'primary' },
-  { id: 'available', label: 'Available', value: 3691, hint: '76% of collection', icon: CheckIcon, tone: 'success' },
-  { id: 'issued', label: 'Issued', value: 983, hint: '20% of collection', icon: ArrowRightLeftIcon, tone: 'accent' },
-  { id: 'overdue', label: 'Overdue', value: 153, hint: 'Requires follow-up', icon: AlertIcon, tone: 'error' },
-];
+import {
+  getBooks,
+  getLabManuals,
+  getLoanHistory,
+  getActiveLoans,
+  getMembers,
+  getReports,
+} from '@/services';
 
-const recentActivity: ActivityEntry[] = [
-  {
-    id: '1',
-    type: 'issue',
-    title: '“Introduction to Algorithms” issued',
-    detail: 'To Sarah Johnson · 14-day loan',
-    timestamp: new Date(Date.now() - 1000 * 60 * 25).toISOString(),
-  },
-  {
-    id: '2',
-    type: 'return',
-    title: '“Clean Code” returned',
-    detail: 'From Michael Chen · On time',
-    timestamp: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
-  },
-  {
-    id: '3',
-    type: 'reservation',
-    title: '“Database Systems” reserved',
-    detail: 'By Emily Rodriguez · Pickup by Fri',
-    timestamp: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
-  },
-  {
-    id: '4',
-    type: 'fine',
-    title: 'Overdue fine paid',
-    detail: 'David Kim · $3.50 settled',
-    timestamp: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
-  },
-  {
-    id: '5',
-    type: 'acquisition',
-    title: 'New book added to catalog',
-    detail: '“Operating System Concepts” · 3 copies',
-    timestamp: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-  },
-];
+import type { ViewId } from '@/types';
 
-const allQuickActions: QuickAction[] = [
-  { id: 'qa1', label: 'Issue Book', icon: ArrowRightLeftIcon, target: 'issue-return' },
-  { id: 'qa2', label: 'Add Member', icon: UsersIcon, target: 'members' },
-  { id: 'qa3', label: 'Add Book', icon: BookIcon, target: 'books' },
-  { id: 'qa4', label: 'View Reports', icon: ChartIcon, target: 'reports' },
-];
-
-const activityTone: Record<ActivityEntry['type'], { tone: 'primary' | 'success' | 'accent' | 'error' | 'warning'; label: string }> = {
-  issue: { tone: 'accent', label: 'Issue' },
-  return: { tone: 'success', label: 'Return' },
-  reservation: { tone: 'primary', label: 'Reserve' },
-  fine: { tone: 'warning', label: 'Fine' },
-  acquisition: { tone: 'primary', label: 'New' },
-};
-
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
-function getFirstName(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/);
-  return parts[0] || fullName;
-}
+type Tone =
+  | 'primary'
+  | 'success'
+  | 'accent'
+  | 'error'
+  | 'warning';
 
 interface DashboardPageProps {
   onNavigate: (view: ViewId) => void;
 }
 
-export function DashboardPage({ onNavigate }: DashboardPageProps) {
-  const { profile } = useAuth();
+interface DashboardData {
+  books: number;
+  labManuals: number;
+  reports: number;
+  members: number;
 
-  if (!profile) return null;
+  issued: number;
+  overdue: number;
 
-  const role = profile.role as RoleId;
-  const roleLabel = getRoleLabel(role);
-  const firstName = getFirstName(profile.full_name);
+  reservations: number;
+  pendingReservations: number;
 
-  const quickActions = allQuickActions.filter((action) => canAccessView(role, action.target));
-  const canViewReports = canAccessView(role, 'reports');
-  const canViewNotifications = canAccessView(role, 'notifications');
+  fines: number;
+  fineAmount: number;
+
+  available: number;
+  totalCopies: number;
+
+  returned: number;
+
+  issuedLastSixMonths: number[];
+  returnedLastSixMonths: number[];
+
+  mostBorrowed: {
+    title: string;
+    count: number;
+  }[];
+
+  upcomingReturns: {
+    title: string;
+    member: string;
+    dueDate: string;
+    daysLeft: number;
+  }[];
+
+  attention: {
+    type: string;
+    title: string;
+    detail: string;
+    tone: Tone;
+    target?: ViewId;
+  }[];
+
+  recentActivity: {
+    id: string;
+    type: string;
+    title: string;
+    detail: string;
+    timestamp: string;
+    tone: Tone;
+  }[];
+
+  newMembersThisMonth: number;
+  activeBorrowers: number;
+  neverBorrowed: number;
+
+  newReportsThisMonth: number;
+  newManualsThisMonth: number;
+}
+
+const emptyData: DashboardData = {
+  books: 0,
+  labManuals: 0,
+  reports: 0,
+  members: 0,
+
+  issued: 0,
+  overdue: 0,
+
+  reservations: 0,
+  pendingReservations: 0,
+
+  fines: 0,
+  fineAmount: 0,
+
+  available: 0,
+  totalCopies: 0,
+
+  returned: 0,
+
+  issuedLastSixMonths: [0, 0, 0, 0, 0, 0],
+  returnedLastSixMonths: [0, 0, 0, 0, 0, 0],
+
+  mostBorrowed: [],
+  upcomingReturns: [],
+  attention: [],
+  recentActivity: [],
+
+  newMembersThisMonth: 0,
+  activeBorrowers: 0,
+  neverBorrowed: 0,
+
+  newReportsThisMonth: 0,
+  newManualsThisMonth: 0,
+};
+
+function getGreeting() {
+  const hour = new Date().getHours();
+
+  if (hour < 12) {
+    return 'Good morning';
+  }
+
+  if (hour < 18) {
+    return 'Good afternoon';
+  }
+
+  return 'Good evening';
+}
+
+function getFirstName(name: string) {
+  return name.trim().split(/\s+/)[0] || name;
+}
+
+function monthKey(date: Date) {
+  return `${date.getFullYear()}-${String(
+    date.getMonth() + 1,
+  ).padStart(2, '0')}`;
+}
+
+function monthLabels() {
+  const result: string[] = [];
+  const now = new Date();
+
+  for (let i = 5; i >= 0; i -= 1) {
+    const date = new Date(
+      now.getFullYear(),
+      now.getMonth() - i,
+      1,
+    );
+
+    result.push(
+      date.toLocaleString('en-IN', {
+        month: 'short',
+      }),
+    );
+  }
+
+  return result;
+}
+
+function daysBetween(
+  from: Date,
+  to: Date,
+) {
+  return Math.ceil(
+    (to.getTime() - from.getTime()) /
+      86400000,
+  );
+}
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function getMemberName(loan: any) {
+  return (
+    loan?.member?.profile?.full_name ||
+    loan?.member?.profile?.name ||
+    loan?.profile?.full_name ||
+    'Unknown member'
+  );
+}
+
+function getBookTitle(loan: any) {
+  return (
+    loan?.book_copy?.book?.title ||
+    'Unknown book'
+  );
+}
+
+function activityTone(
+  type: string,
+): Tone {
+  if (type === 'Issue') {
+    return 'accent';
+  }
+
+  if (type === 'Return') {
+    return 'success';
+  }
+
+  if (type === 'Reservation') {
+    return 'primary';
+  }
+
+  if (type === 'Fine') {
+    return 'warning';
+  }
+
+  if (
+    type === 'Report' ||
+    type === 'Lab Manual'
+  ) {
+    return 'primary';
+  }
+
+  return 'primary';
+}
+
+async function loadDashboardData(): Promise<DashboardData> {
+  const [
+    books,
+    labManuals,
+    reports,
+    members,
+    activeLoans,
+    loanHistory,
+    reservationsResult,
+    finesResult,
+    auditResult,
+  ] = await Promise.all([
+    getBooks(),
+    getLabManuals(),
+    getReports(),
+    getMembers(),
+    getActiveLoans(),
+    getLoanHistory(),
+
+    supabase
+      .from('reservations')
+      .select('*')
+      .order('created_at', {
+        ascending: false,
+      }),
+
+    supabase
+      .from('fines')
+      .select('*')
+      .order('created_at', {
+        ascending: false,
+      }),
+
+    supabase
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', {
+        ascending: false,
+      })
+      .limit(15),
+  ]);
+
+  /*
+   * ---------------------------------------------------------
+   * Basic database results
+   * ---------------------------------------------------------
+   */
+
+  const reservations =
+    reservationsResult.error
+      ? []
+      : reservationsResult.data ?? [];
+
+  const fines =
+    finesResult.error
+      ? []
+      : finesResult.data ?? [];
+
+  const audits =
+    auditResult.error
+      ? []
+      : auditResult.data ?? [];
+
+  const now = new Date();
+
+  const today = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  );
+
+  const currentMonth = monthKey(now);
+
+  /*
+   * ---------------------------------------------------------
+   * BOOKS / PHYSICAL COPIES
+   * ---------------------------------------------------------
+   */
+
+  const copies = books.flatMap(
+    (book: any) => book.copies ?? [],
+  );
+
+  const available = copies.filter(
+    (copy: any) =>
+      copy.status === 'available',
+  ).length;
+
+  /*
+   * ---------------------------------------------------------
+   * LOANS
+   * ---------------------------------------------------------
+   *
+   * activeLoans should contain currently open loans.
+   * We independently calculate overdue using both:
+   *
+   *   1. loan.status === 'overdue'
+   *   2. due_date < today
+   *
+   * This prevents the dashboard from depending only
+   * on a background overdue-status update.
+   */
+
+  const overdueLoans = activeLoans.filter(
+    (loan: any) => {
+      if (loan.status === 'overdue') {
+        return true;
+      }
+
+      if (!loan.due_date) {
+        return false;
+      }
+
+      return (
+        new Date(loan.due_date) <
+        today
+      );
+    },
+  );
+
+  /*
+   * ---------------------------------------------------------
+   * RESERVATIONS
+   * ---------------------------------------------------------
+   *
+   * Cancelled reservations are not active.
+   *
+   * The main dashboard reservation metric represents
+   * reservations that still require processing.
+   */
+
+  const activeReservations =
+    reservations.filter(
+      (reservation: any) => {
+        const status = String(
+          reservation.status ?? '',
+        ).toLowerCase();
+
+        return ![
+          'cancelled',
+          'completed',
+          'fulfilled',
+        ].includes(status);
+      },
+    );
+
+  const pendingReservations =
+    activeReservations.filter(
+      (reservation: any) =>
+        String(
+          reservation.status ?? '',
+        ).toLowerCase() === 'pending',
+    );
+
+  /*
+   * ---------------------------------------------------------
+   * FINES
+   * ---------------------------------------------------------
+   *
+   * Only unpaid/outstanding fines count.
+   *
+   * Paid, settled, waived and cancelled
+   * fines do not appear in the dashboard total.
+   */
+
+  const activeFines = fines.filter(
+    (fine: any) => {
+      const status = String(
+        fine.status ?? '',
+      ).toLowerCase();
+
+      return ![
+        'paid',
+        'settled',
+        'waived',
+        'cancelled',
+      ].includes(status);
+    },
+  );
+
+  const fineAmount =
+    activeFines.reduce(
+      (
+        sum: number,
+        fine: any,
+      ) => {
+        const raw =
+          fine.amount ??
+          fine.fine_amount ??
+          fine.balance ??
+          fine.outstanding_amount ??
+          fine.total_amount ??
+          0;
+
+        const amount = Number(raw);
+
+        if (!Number.isFinite(amount)) {
+          return sum;
+        }
+
+        return sum + amount;
+      },
+      0,
+    );
+
+  /*
+   * ---------------------------------------------------------
+   * LOAN HISTORY
+   * ---------------------------------------------------------
+   */
+
+  const history = Array.isArray(
+    loanHistory,
+  )
+    ? loanHistory
+    : [];
+
+  const monthKeys = Array.from(
+    { length: 6 },
+    (_, index) => {
+      const date = new Date(
+        now.getFullYear(),
+        now.getMonth() -
+          (5 - index),
+        1,
+      );
+
+      return monthKey(date);
+    },
+  );
+
+  const issuedLastSixMonths =
+    monthKeys.map((key) =>
+      history.filter(
+        (loan: any) => {
+          const date = new Date(
+            loan.issued_at ??
+              loan.created_at,
+          );
+
+          return (
+            monthKey(date) === key
+          );
+        },
+      ).length,
+    );
+
+  const returnedLastSixMonths =
+    monthKeys.map((key) =>
+      history.filter(
+        (loan: any) => {
+          if (!loan.returned_at) {
+            return false;
+          }
+
+          return (
+            monthKey(
+              new Date(
+                loan.returned_at,
+              ),
+            ) === key
+          );
+        },
+      ).length,
+    );
+
+  const returned = history.filter(
+    (loan: any) =>
+      Boolean(loan.returned_at),
+  ).length;
+
+  /*
+   * ---------------------------------------------------------
+   * MOST BORROWED BOOKS
+   * ---------------------------------------------------------
+   */
+
+  const copyToBook =
+    new Map<string, string>();
+
+  books.forEach((book: any) => {
+    (book.copies ?? []).forEach(
+      (copy: any) => {
+        copyToBook.set(
+          copy.id,
+          book.title,
+        );
+      },
+    );
+  });
+
+  const borrowCounts =
+    new Map<string, number>();
+
+  history.forEach(
+    (loan: any) => {
+      const title =
+        getBookTitle(loan) ||
+        copyToBook.get(
+          loan.book_copy_id,
+        ) ||
+        'Unknown book';
+
+      borrowCounts.set(
+        title,
+        (borrowCounts.get(title) ??
+          0) + 1,
+      );
+    },
+  );
+
+  const mostBorrowed =
+    [...borrowCounts.entries()]
+      .map(
+        ([title, count]) => ({
+          title,
+          count,
+        }),
+      )
+      .sort(
+        (a, b) =>
+          b.count - a.count,
+      )
+      .slice(0, 5);
+
+  /*
+   * ---------------------------------------------------------
+   * UPCOMING RETURNS
+   * ---------------------------------------------------------
+   */
+
+  const upcomingReturns =
+    activeLoans
+      .map((loan: any) => {
+        const due = new Date(
+          loan.due_date,
+        );
+
+        return {
+          title:
+            getBookTitle(loan),
+          member:
+            getMemberName(loan),
+          dueDate:
+            loan.due_date,
+          daysLeft:
+            daysBetween(
+              today,
+              due,
+            ),
+        };
+      })
+      .filter(
+        (item) =>
+          item.daysLeft >= 0 &&
+          item.daysLeft <= 7,
+      )
+      .sort(
+        (a, b) =>
+          a.daysLeft -
+          b.daysLeft,
+      )
+      ;
+
+  /*
+   * ---------------------------------------------------------
+   * MEMBER STATISTICS
+   * ---------------------------------------------------------
+   */
+
+  const memberRows =
+    members as any[];
+
+  const memberCount =
+    memberRows.length;
+
+  const activeMemberCount =
+    memberRows.filter(
+      (row) =>
+        row.member?.is_active !==
+        false,
+    ).length;
+
+  const activeBorrowerIds =
+    new Set(
+      activeLoans
+        .map(
+          (loan: any) =>
+            loan.member_id,
+        )
+        .filter(Boolean),
+    );
+
+  const memberIdsWithHistory =
+    new Set(
+      history
+        .map(
+          (loan: any) =>
+            loan.member_id,
+        )
+        .filter(Boolean),
+    );
+
+  const newMembersThisMonth =
+    memberRows.filter(
+      (row) => {
+        const date = new Date(
+          row.member
+            ?.membership_date ??
+            row.created_at,
+        );
+
+        return (
+          monthKey(date) ===
+          currentMonth
+        );
+      },
+    ).length;
+
+  /*
+   * ---------------------------------------------------------
+   * ACADEMIC RESOURCES
+   * ---------------------------------------------------------
+   */
+
+  const newReportsThisMonth =
+    reports.filter(
+      (report: any) =>
+        monthKey(
+          new Date(
+            report.created_at,
+          ),
+        ) === currentMonth,
+    ).length;
+
+  const newManualsThisMonth =
+    labManuals.filter(
+      (manual: any) =>
+        monthKey(
+          new Date(
+            manual.created_at,
+          ),
+        ) === currentMonth,
+    ).length;
+
+  /*
+   * ---------------------------------------------------------
+   * ATTENTION REQUIRED
+   * ---------------------------------------------------------
+   */
+
+  const attention: DashboardData['attention'] =
+    [];
+
+  if (overdueLoans.length > 0) {
+    attention.push({
+      type: 'Overdue',
+      title: `${
+        overdueLoans.length
+      } book${
+        overdueLoans.length === 1
+          ? ''
+          : 's'
+      } overdue`,
+      detail:
+        'Return or follow up on overdue loans.',
+      tone: 'error',
+      target: 'overdue-books',
+    });
+  }
+
+  if (
+    pendingReservations.length >
+    0
+  ) {
+    attention.push({
+      type: 'Reservation',
+      title: `${
+        pendingReservations.length
+      } pending reservation${
+        pendingReservations.length ===
+        1
+          ? ''
+          : 's'
+      }`,
+      detail:
+        'Reservations are waiting for processing.',
+      tone: 'warning',
+      target: 'reservations',
+    });
+  }
+
+  if (activeFines.length > 0) {
+    attention.push({
+      type: 'Fine',
+      title: `${
+        activeFines.length
+      } outstanding fine${
+        activeFines.length === 1
+          ? ''
+          : 's'
+      }`,
+      detail:
+        fineAmount > 0
+          ? `${formatCurrency(
+              fineAmount,
+            )} outstanding.`
+          : 'Review outstanding fines.',
+      tone: 'warning',
+      target: 'fines',
+    });
+  }
+
+  if (
+    available === 0 &&
+    copies.length > 0
+  ) {
+    attention.push({
+      type: 'Inventory',
+      title:
+        'No copies currently available',
+      detail:
+        'All physical copies are issued or unavailable.',
+      tone: 'warning',
+      target: 'books',
+    });
+  }
+
+  if (attention.length === 0) {
+    attention.push({
+      type: 'Healthy',
+      title:
+        'Nothing requires attention',
+      detail:
+        'The library is currently up to date.',
+      tone: 'success',
+    });
+  }
+
+  /*
+   * ---------------------------------------------------------
+   * RECENT ACTIVITY
+   * ---------------------------------------------------------
+   */
+
+  const recentActivity: DashboardData['recentActivity'] =
+    [];
+
+  history
+    .slice(0, 8)
+    .forEach((loan: any) => {
+      const returnedAt =
+        loan.returned_at;
+
+      recentActivity.push({
+        id: `loan-${loan.id}`,
+        type: returnedAt
+          ? 'Return'
+          : 'Issue',
+        title: `${
+          getBookTitle(loan)
+        } ${
+          returnedAt
+            ? 'returned'
+            : 'issued'
+        }`,
+        detail: `${
+          returnedAt
+            ? 'From'
+            : 'To'
+        } ${getMemberName(
+          loan,
+        )}`,
+        timestamp:
+          returnedAt ??
+          loan.issued_at ??
+          loan.created_at,
+        tone: returnedAt
+          ? 'success'
+          : 'accent',
+      });
+    });
+
+  pendingReservations
+    .slice(0, 5)
+    .forEach(
+      (reservation: any) => {
+        recentActivity.push({
+          id: `reservation-${reservation.id}`,
+          type: 'Reservation',
+          title:
+            'Book reservation created',
+          detail: `Reservation status: ${reservation.status}`,
+          timestamp:
+            reservation.created_at,
+          tone: 'primary',
+        });
+      },
+    );
+
+  audits
+    .slice(0, 8)
+    .forEach((audit: any) => {
+      recentActivity.push({
+        id: `audit-${audit.id}`,
+        type: 'Activity',
+        title:
+          audit.action ||
+          'System activity',
+        detail:
+          audit.entity_type ||
+          'Library system',
+        timestamp:
+          audit.created_at,
+        tone:
+          activityTone(
+            'Activity',
+          ),
+      });
+    });
+
+  reports
+    .slice(0, 3)
+    .forEach((report: any) => {
+      recentActivity.push({
+        id: `report-${report.id}`,
+        type: 'Report',
+        title: `Project report added: ${report.project_title}`,
+        detail:
+          report.student_name ||
+          'Academic resource',
+        timestamp:
+          report.created_at,
+        tone: 'primary',
+      });
+    });
+
+  labManuals
+    .slice(0, 3)
+    .forEach((manual: any) => {
+      recentActivity.push({
+        id: `manual-${manual.id}`,
+        type: 'Lab Manual',
+        title: `Lab manual added: ${manual.title}`,
+        detail:
+          manual.subject_code ||
+          'Academic resource',
+        timestamp:
+          manual.created_at,
+        tone: 'primary',
+      });
+    });
+
+  recentActivity.sort(
+    (a, b) =>
+      new Date(
+        b.timestamp,
+      ).getTime() -
+      new Date(
+        a.timestamp,
+      ).getTime(),
+  );
+
+  /*
+   * ---------------------------------------------------------
+   * FINAL DASHBOARD DATA
+   * ---------------------------------------------------------
+   */
+
+  return {
+    books: books.length,
+
+    labManuals:
+      labManuals.length,
+
+    reports:
+      reports.length,
+
+    members:
+      activeMemberCount,
+
+    issued:
+      activeLoans.length,
+
+    overdue:
+      overdueLoans.length,
+
+    reservations:
+      pendingReservations.length,
+
+    pendingReservations:
+      pendingReservations.length,
+
+    fines:
+      activeFines.length,
+
+    fineAmount,
+
+    available,
+
+    totalCopies:
+      copies.length,
+
+    returned,
+
+    issuedLastSixMonths,
+
+    returnedLastSixMonths,
+
+    mostBorrowed,
+
+    upcomingReturns,
+
+    attention:
+      attention.slice(0, 5),
+
+    recentActivity:
+      recentActivity.slice(0, 8),
+
+    newMembersThisMonth,
+
+    activeBorrowers:
+      activeBorrowerIds.size,
+
+    neverBorrowed:
+      Math.max(
+        activeMemberCount -
+          memberIdsWithHistory.size,
+        0,
+      ),
+
+    newReportsThisMonth,
+
+    newManualsThisMonth,
+  };
+}
+
+export function DashboardPage({
+  onNavigate,
+}: DashboardPageProps) {
+  const { profile } =
+    useAuth();
+
+  const [data, setData] =
+    useState<DashboardData>(
+      emptyData,
+    );
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState('');
+
+  const [lastUpdated, setLastUpdated] =
+    useState<Date | null>(null);
+
+  const load =
+    useCallback(async () => {
+      setLoading(true);
+      setError('');
+
+      try {
+        const next =
+          await loadDashboardData();
+
+        setData(next);
+        setLastUpdated(
+          new Date(),
+        );
+      } catch (cause) {
+        console.error(
+          'Dashboard load failed:',
+          cause,
+        );
+
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Unable to load dashboard data.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!profile) {
+    return null;
+  }
+
+  const role =
+    profile.role;
+
+  const roleLabel =
+    getRoleLabel(role);
+
+  const greetingName =
+  role === 'admin'
+    ? 'System Administrator'
+    : getFirstName(
+        profile.full_name,
+      );
+
+  const canReports =
+    canAccessView(
+      role,
+      'reports',
+    );
+
+  const canMembers =
+    canAccessView(
+      role,
+      'members',
+    );
+
+  const canBooks =
+    canAccessView(
+      role,
+      'books',
+    );
+
+  const canIssueReturn =
+    canAccessView(
+      role,
+      'issue-return',
+    );
+
+  const canOverdueBooks =
+  canAccessView(
+    role,
+    'overdue-books',
+  );
+
+  const canReservations =
+    canAccessView(
+      role,
+      'reservations',
+    );
+
+  const canFines =
+    canAccessView(
+      role,
+      'fines',
+    );
+
+  const labels =
+    monthLabels();
+
+  const chartMax =
+    Math.max(
+      ...data.issuedLastSixMonths,
+      ...data.returnedLastSixMonths,
+      1,
+    );
+
+  const totalResources =
+    data.books +
+    data.labManuals +
+    data.reports;
+
+  /*
+   * ---------------------------------------------------------
+   * DASHBOARD CARDS
+   * ---------------------------------------------------------
+   */
+
+  const cards = [
+    {
+      label: 'Book Titles',
+      value: data.books,
+      hint: `${
+        data.totalCopies
+      } physical cop${
+        data.totalCopies === 1
+          ? 'y'
+          : 'ies'
+      }`,
+      icon: BookOpen,
+      tone: 'primary' as Tone,
+      target:
+        'books' as ViewId,
+      enabled: canBooks,
+    },
+
+    {
+      label: 'Lab Manuals',
+      value: data.labManuals,
+      hint: `${data.newManualsThisMonth} added this month`,
+      icon: FlaskConical,
+      tone: 'primary' as Tone,
+      target:
+        'lab-manual' as ViewId,
+      enabled: true,
+    },
+
+    {
+      label: 'Project Reports',
+      value: data.reports,
+      hint: `${data.newReportsThisMonth} added this month`,
+      icon: FileText,
+      tone: 'primary' as Tone,
+      target:
+        'reports' as ViewId,
+      enabled: canReports,
+    },
+
+    {
+      label: 'Members',
+      value: data.members,
+      hint: `${data.newMembersThisMonth} new this month`,
+      icon: Users,
+      tone: 'success' as Tone,
+      target:
+        'members' as ViewId,
+      enabled: canMembers,
+    },
+
+   {
+     label: 'Issued',
+     value: data.issued,
+     hint: 'Currently issued copies',
+     icon: ArrowRightLeft,
+    tone: 'accent' as Tone,
+    target:
+      'issue-return' as ViewId,
+    enabled:
+      canIssueReturn,
+  },
+
+    {
+      label: 'Overdue',
+      value: data.overdue,
+      hint:
+        data.overdue > 0
+          ? 'Requires follow-up'
+          : 'No overdue books',
+      icon: AlertTriangle,
+      tone: 'error' as Tone,
+       target:
+        'overdue-books' as ViewId,
+       enabled:
+         canOverdueBooks,
+      },
+
+    {
+      label: 'Reservations',
+      value: data.reservations,
+      hint: `${data.pendingReservations} pending`,
+      icon: CalendarDays,
+      tone: 'primary' as Tone,
+      target:
+        'reservations' as ViewId,
+      enabled:
+        canReservations,
+    },
+
+    {
+      label: 'Fines',
+      value: data.fines,
+      hint:
+        data.fineAmount > 0
+          ? `${formatCurrency(
+              data.fineAmount,
+            )} outstanding`
+          : 'No outstanding amount',
+      icon: IndianRupee,
+      tone: 'warning' as Tone,
+      target:
+        'fines' as ViewId,
+      enabled: canFines,
+    },
+
+    {
+      label: 'Available',
+      value: data.available,
+      hint:
+        'Copies available for issue',
+      icon: CheckCircle2,
+      tone: 'success' as Tone,
+      target:
+        'books' as ViewId,
+      enabled: canBooks,
+    },
+  ];
+
+  /*
+   * ---------------------------------------------------------
+   * QUICK ACTIONS
+   * ---------------------------------------------------------
+   */
+
+  const quickActions = [
+    canIssueReturn && {
+      label: 'Issue / Return',
+      icon: ArrowRightLeft,
+      target:
+        'issue-return' as ViewId,
+    },
+
+    canMembers && {
+      label: 'Add Member',
+      icon: Users,
+      target:
+        'members' as ViewId,
+    },
+
+    canBooks && {
+      label: 'Add Book',
+      icon: BookOpen,
+      target:
+        'books' as ViewId,
+    },
+
+  canReports && {
+    label: 'Project Reports',
+    icon: FileText,
+    target:
+      'reports' as ViewId,
+  },
+  ].filter(
+    Boolean,
+  ) as {
+    label: string;
+    icon: typeof Users;
+    target: ViewId;
+  }[];
+
+  const attentionCount =
+    data.overdue +
+    data.pendingReservations +
+    data.fines;
+
+  const collectionRows = [
+    ['Books', data.books],
+    ['Lab Manuals', data.labManuals],
+    [
+      'Project Reports',
+      data.reports,
+    ],
+  ];
 
   return (
     <div className="space-y-6">
-      {/* Greeting */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {/* -------------------------------------------------- */}
+      {/* HEADER                                             */}
+      {/* -------------------------------------------------- */}
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-serif text-2xl font-semibold text-primary-900">
-            {getGreeting()}, {firstName}
+          <h2 className="font-serif text-3xl font-semibold text-primary-900">
+            {getGreeting()},{' '}
+            {greetingName}
           </h2>
+
           <p className="mt-1 text-sm text-gray-500">
-            You are signed in as <span className="font-medium text-primary-700">{roleLabel}</span>
-            {profile.department && <> in {profile.department}</>}.
+            Department Library
+            Management System ·{' '}
+            <span className="font-medium text-primary-700">
+              {roleLabel}
+            </span>
           </p>
         </div>
-        {canViewReports && (
-          <Button variant="secondary" size="sm" onClick={() => onNavigate('reports')}>
-            <BarChart3 className="h-4 w-4" />
-            View full report
+
+        <div className="flex items-center gap-2">
+          {lastUpdated && (
+            <span className="hidden text-xs text-gray-400 sm:inline">
+              Updated{' '}
+              {formatRelativeTime(
+                lastUpdated.toISOString(),
+              )}
+            </span>
+          )}
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              void load()
+            }
+            disabled={loading}
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${
+                loading
+                  ? 'animate-spin'
+                  : ''
+              }`}
+            />
+
+            Refresh
           </Button>
-        )}
+        </div>
       </div>
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => (
-          <StatCard key={stat.id} stat={stat} />
-        ))}
+      {/* -------------------------------------------------- */}
+      {/* ERROR                                              */}
+      {/* -------------------------------------------------- */}
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          Dashboard data could not
+          be loaded completely:{' '}
+          {error}
+        </div>
+      )}
+
+      {/* -------------------------------------------------- */}
+      {/* STATISTICS                                         */}
+      {/* -------------------------------------------------- */}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {cards.map((card) => {
+          const Icon =
+            card.icon;
+
+          return (
+            <button
+              key={card.label}
+              type="button"
+              disabled={
+                !card.enabled
+              }
+              onClick={() =>
+                card.enabled &&
+                onNavigate(
+                  card.target,
+                )
+              }
+              className={`rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition ${
+                card.enabled
+                  ? 'hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md'
+                  : 'cursor-default'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    {card.label}
+                  </p>
+
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading
+                      ? '—'
+                      : card.value}
+                  </p>
+                </div>
+
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <Icon className="h-5 w-5" />
+                </span>
+              </div>
+
+              <p className="mt-3 text-xs text-gray-400">
+                {card.hint}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Chart + Quick actions */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Usage chart placeholder */}
-        <Card className="lg:col-span-2">
+      {/* -------------------------------------------------- */}
+      {/* ACTIVITY + ATTENTION                               */}
+      {/* -------------------------------------------------- */}
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
           <CardHeader
-            title="Library Usage"
-            subtitle="Monthly circulation over the last 6 months"
+            title="Issue / Return Activity"
+            subtitle="Real circulation activity over the last 6 months"
             action={
-              <div className="flex items-center gap-2 text-xs text-success-600">
-                <TrendingUp className="h-4 w-4" />
-                <span className="font-medium">+12%</span>
-                <span className="text-gray-400">vs last period</span>
+              <div className="flex items-center gap-4 text-xs text-gray-500">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-primary-600" />
+                  Issued
+                </span>
+
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-300" />
+                  Returned
+                </span>
               </div>
             }
           />
+
           <CardBody>
-            <UsageChartPlaceholder />
+            <div className="flex h-64 items-end gap-3 sm:gap-5">
+              {labels.map(
+                (
+                  label,
+                  index,
+                ) => {
+                  const issued =
+                    data
+                      .issuedLastSixMonths[
+                      index
+                    ] ?? 0;
+
+                  const returned =
+                    data
+                      .returnedLastSixMonths[
+                      index
+                    ] ?? 0;
+
+                  return (
+                    <div
+                      key={label}
+                      className="flex h-full flex-1 flex-col items-center justify-end gap-2"
+                    >
+                      <div className="flex w-full flex-1 items-end justify-center gap-1">
+                        <div className="relative flex h-full w-1/2 max-w-8 items-end">
+                          <div
+                            className="w-full rounded-t bg-primary-600 transition-all"
+                            style={{
+                              height: `${
+                                (issued /
+                                  chartMax) *
+                                100
+                              }%`,
+                              minHeight:
+                                issued
+                                  ? 4
+                                  : 0,
+                            }}
+                            title={`Issued: ${issued}`}
+                          />
+
+                          {issued >
+                            0 && (
+                            <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
+                              {issued}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative flex h-full w-1/2 max-w-8 items-end">
+                          <div
+                            className="w-full rounded-t bg-accent-300 transition-all"
+                            style={{
+                              height: `${
+                                (returned /
+                                  chartMax) *
+                                100
+                              }%`,
+                              minHeight:
+                                returned
+                                  ? 4
+                                  : 0,
+                            }}
+                            title={`Returned: ${returned}`}
+                          />
+
+                          {returned >
+                            0 && (
+                            <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
+                              {returned}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <span className="text-xs text-gray-400">
+                        {label}
+                      </span>
+                    </div>
+                  );
+                },
+              )}
+            </div>
           </CardBody>
         </Card>
 
-        {/* Quick actions */}
-        {quickActions.length > 0 && (
-          <Card>
-            <CardHeader title="Quick Actions" subtitle="Common tasks" />
-            <CardBody>
-              <div className="grid grid-cols-2 gap-3">
-                {quickActions.map((action) => {
-                  const Icon = action.icon;
-                  return (
-                    <button
-                      key={action.id}
-                      type="button"
-                      onClick={() => onNavigate(action.target)}
-                      className="group flex flex-col items-start gap-3 rounded-lg border border-gray-200 p-4 text-left transition-colors hover:border-primary-300 hover:bg-primary-50"
-                    >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-100 text-primary-700 group-hover:bg-primary-700 group-hover:text-white transition-colors">
-                        <Icon className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="text-sm font-medium text-primary-800">{action.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </CardBody>
-          </Card>
-        )}
+        <Card>
+          <CardHeader
+            title="Attention Required"
+            subtitle="Items that may need action"
+            action={
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+            }
+          />
+
+          <CardBody>
+            <div className="space-y-3">
+              {data.attention.map(
+                (
+                  item,
+                  index,
+                ) => (
+                  <button
+                    key={`${item.type}-${index}`}
+                    type="button"
+                    onClick={() =>
+                      item.target &&
+                      onNavigate(
+                        item.target,
+                      )
+                    }
+                    disabled={
+                      !item.target
+                    }
+                    className={`w-full rounded-xl border p-4 text-left transition ${
+                      item.tone ===
+                      'success'
+                        ? 'border-emerald-100 bg-emerald-50'
+                        : item.tone ===
+                            'error'
+                          ? 'border-red-100 bg-red-50 hover:border-red-200'
+                          : 'border-amber-100 bg-amber-50 hover:border-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      {item.tone ===
+                      'success' ? (
+                        <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600" />
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-primary-900">
+                          {item.title}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          {item.detail}
+                        </p>
+                      </div>
+
+                      {item.target && (
+                        <ChevronRight className="h-4 w-4 text-gray-400" />
+                      )}
+                    </div>
+                  </button>
+                ),
+              )}
+            </div>
+          </CardBody>
+        </Card>
       </div>
 
-      {/* Recent activity */}
+      {/* -------------------------------------------------- */}
+      {/* BORROWING / RETURNS / QUICK ACTIONS               */}
+      {/* -------------------------------------------------- */}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card>
+          <CardHeader
+            title="Most Borrowed Books"
+            subtitle="Based on circulation history"
+          />
+
+          <CardBody>
+            {data.mostBorrowed
+              .length === 0 ? (
+              <EmptyState text="No borrowing history yet." />
+            ) : (
+              <div className="space-y-4">
+                {data.mostBorrowed.map(
+                  (
+                    book,
+                    index,
+                  ) => (
+                    <div
+                      key={
+                        book.title
+                      }
+                      className="flex items-center gap-3"
+                    >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-50 text-sm font-semibold text-primary-700">
+                        {index + 1}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-primary-900">
+                          {book.title}
+                        </p>
+
+                        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100">
+                          <div
+                            className="h-full rounded-full bg-primary-600"
+                            style={{
+                              width: `${Math.max(
+                                8,
+                                (book.count /
+                                  Math.max(
+                                    data
+                                      .mostBorrowed[0]
+                                      ?.count ??
+                                      1,
+                                    1,
+                                  )) *
+                                  100,
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <span className="text-xs font-medium text-gray-500">
+                        {book.count}
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Upcoming Returns"
+            subtitle="Due within the next 7 days"
+            action={
+              <Clock3 className="h-5 w-5 text-gray-400" />
+            }
+          />
+
+          <CardBody>
+            {data
+              .upcomingReturns
+              .length === 0 ? (
+              <EmptyState text="No upcoming returns in the next 7 days." />
+            ) : (
+              <div className="max-h-72 space-y-3 overflow-y-auto pr-2">
+                {data.upcomingReturns.map(
+                  (item) => (
+                    <div
+                      key={`${item.title}-${item.member}-${item.dueDate}`}
+                      className="rounded-lg border border-gray-100 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-primary-900">
+                            {item.title}
+                          </p>
+
+                          <p className="mt-1 truncate text-xs text-gray-500">
+                            {item.member}
+                          </p>
+                        </div>
+
+                        <Badge
+                          tone={
+                            item.daysLeft ===
+                            0
+                              ? 'warning'
+                              : 'primary'
+                          }
+                        >
+                          {item.daysLeft ===
+                          0
+                            ? 'Today'
+                            : `${item.daysLeft}d`}
+                        </Badge>
+                      </div>
+                    </div>
+                  ),
+                )}
+              </div>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Quick Actions"
+            subtitle="Common tasks"
+          />
+
+          <CardBody>
+            <div className="grid grid-cols-2 gap-3">
+              {quickActions.map(
+                (action) => {
+                  const Icon =
+                    action.icon;
+
+                  return (
+                    <button
+                      key={
+                        action.label
+                      }
+                      type="button"
+                      onClick={() =>
+                        onNavigate(
+                          action.target,
+                        )
+                      }
+                      className="group rounded-xl border border-gray-200 p-4 text-left transition hover:border-primary-300 hover:bg-primary-50"
+                    >
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-100 text-primary-700 group-hover:bg-primary-700 group-hover:text-white">
+                        <Icon className="h-4 w-4" />
+                      </span>
+
+                      <span className="mt-3 block text-sm font-medium text-primary-800">
+                        {action.label}
+                      </span>
+                    </button>
+                  );
+                },
+              )}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+
+      {/* -------------------------------------------------- */}
+      {/* LIBRARY SUMMARY                                    */}
+      {/* -------------------------------------------------- */}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Library Summary"
+            subtitle={`Current database totals · ${totalResources} academic resources`}
+          />
+
+          <CardBody>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {collectionRows.map(
+                ([label, value]) => (
+                  <div
+                    key={label}
+                    className="rounded-xl bg-gray-50 p-5"
+                  >
+                    <p className="text-sm text-gray-500">
+                      {label}
+                    </p>
+
+                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                      {value}
+                    </p>
+
+                    <p className="mt-1 text-xs text-gray-400">
+                      {label ===
+                      'Books'
+                        ? `${data.available} copies currently available`
+                        : label ===
+                            'Lab Manuals'
+                          ? `${data.newManualsThisMonth} added this month`
+                          : `${data.newReportsThisMonth} added this month`}
+                    </p>
+                  </div>
+                ),
+              )}
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <MiniMetric
+                label="Active Borrowers"
+                value={
+                  data.activeBorrowers
+                }
+              />
+
+              <MiniMetric
+                label="Never Borrowed"
+                value={
+                  data.neverBorrowed
+                }
+              />
+
+              <MiniMetric
+                label="Returned"
+                value={
+                  data.returned
+                }
+              />
+
+              <MiniMetric
+                label="Attention Items"
+                value={
+                  attentionCount
+                }
+              />
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Quick Navigation"
+            subtitle="Jump to a module"
+          />
+
+          <CardBody>
+            <div className="space-y-2">
+              {[
+                canBooks && {
+                  label: 'Books',
+                  count:
+                    data.books,
+                  target:
+                    'books' as ViewId,
+                },
+
+                canMembers && {
+                  label: 'Members',
+                  count:
+                    data.members,
+                  target:
+                    'members' as ViewId,
+                },
+
+                canReports && {
+                  label:
+                    'Project Reports',
+                  count:
+                    data.reports,
+                  target:
+                    'reports' as ViewId,
+                },
+
+                {
+                  label:
+                    'Lab Manuals',
+                  count:
+                    data.labManuals,
+                  target:
+                    'lab-manual' as ViewId,
+                },
+              ]
+                .filter(
+                  Boolean,
+                )
+                .map(
+                  (item) => {
+                    const navigationItem =
+                      item as {
+                        label: string;
+                        count: number;
+                        target: ViewId;
+                      };
+
+                    return (
+                      <button
+                        key={
+                          navigationItem.label
+                        }
+                        type="button"
+                        onClick={() =>
+                          onNavigate(
+                            navigationItem.target,
+                          )
+                        }
+                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50"
+                      >
+                        <span className="font-medium text-primary-800">
+                          {
+                            navigationItem.label
+                          }
+                        </span>
+
+                        <span className="flex items-center gap-2 text-xs text-gray-400">
+                          {
+                            navigationItem.count
+                          }
+
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </span>
+                      </button>
+                    );
+                  },
+                )}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+
+      {/* -------------------------------------------------- */}
+      {/* RECENT ACTIVITY                                    */}
+      {/* -------------------------------------------------- */}
+
       <Card>
         <CardHeader
           title="Recent Activity"
-          subtitle="Latest circulation and catalog events"
-          action={
-            canViewNotifications ? (
-              <Button variant="ghost" size="sm" onClick={() => onNavigate('notifications')}>
-                View all
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            ) : undefined
-          }
+          subtitle="Latest circulation, reservations and academic-resource events"
         />
+
         <CardBody className="px-0 pb-0">
-          <ul className="divide-y divide-gray-100">
-            {recentActivity.map((entry) => {
-              const tone = activityTone[entry.type];
-              return (
-                <li key={entry.id} className="flex items-center gap-4 px-5 py-3.5">
-                  <Badge tone={tone.tone}>{tone.label}</Badge>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-primary-900">{entry.title}</p>
-                    <p className="truncate text-xs text-gray-500">{entry.detail}</p>
-                  </div>
-                  <span className="shrink-0 text-xs text-gray-400">{formatRelativeTime(entry.timestamp)}</span>
-                </li>
-              );
-            })}
-          </ul>
+          {data
+            .recentActivity
+            .length === 0 ? (
+            <div className="px-5 py-10">
+              <EmptyState text="No recent activity found." />
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {data.recentActivity.map(
+                (entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex items-center gap-4 px-5 py-4"
+                  >
+                    <Badge
+                      tone={
+                        entry.tone
+                      }
+                    >
+                      {entry.type}
+                    </Badge>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-primary-900">
+                        {entry.title}
+                      </p>
+
+                      <p className="truncate text-xs text-gray-500">
+                        {entry.detail}
+                      </p>
+                    </div>
+
+                    <span className="shrink-0 text-xs text-gray-400">
+                      {formatRelativeTime(
+                        entry.timestamp,
+                      )}
+                    </span>
+                  </li>
+                ),
+              )}
+            </ul>
+          )}
         </CardBody>
       </Card>
+
+      {/* -------------------------------------------------- */}
+      {/* INSIGHTS                                           */}
+      {/* -------------------------------------------------- */}
+
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        <InsightCard
+          icon={TrendingUp}
+          title="Collection Utilization"
+          value={`${
+            data.totalCopies
+              ? Math.round(
+                  (data.issued /
+                    data.totalCopies) *
+                    100,
+                )
+              : 0
+          }%`}
+          detail={`${data.issued} of ${data.totalCopies} physical copies currently issued`}
+        />
+
+        <InsightCard
+          icon={Bell}
+          title="Pending Attention"
+          value={String(
+            attentionCount,
+          )}
+          detail={
+            attentionCount ===
+            0
+              ? 'No overdue, reservation or fine issue needs action.'
+              : 'Review the Attention Required panel above.'
+          }
+        />
+
+        <InsightCard
+          icon={BarChart3}
+          title="Academic Resources"
+          value={String(
+            totalResources,
+          )}
+          detail="Books, lab manuals and project reports in the system"
+        />
+      </div>
     </div>
   );
 }
 
-/** Lightweight CSS bar chart placeholder — no charting dependency. */
-function UsageChartPlaceholder() {
-  const bars = [
-    { label: 'Mar', issued: 62, returned: 55 },
-    { label: 'Apr', issued: 70, returned: 64 },
-    { label: 'May', issued: 58, returned: 60 },
-    { label: 'Jun', issued: 82, returned: 75 },
-    { label: 'Jul', issued: 75, returned: 71 },
-    { label: 'Aug', issued: 90, returned: 84 },
-  ];
-  const max = 100;
-
+function MiniMetric({
+  label,
+  value,
+}: {
+  label: string;
+  value: number;
+}) {
   return (
-    <div>
-      <div className="flex items-end justify-between gap-3" style={{ height: 200 }}>
-        {bars.map((bar) => (
-          <div key={bar.label} className="flex flex-1 flex-col items-center gap-2">
-            <div className="flex h-full w-full items-end justify-center gap-1.5">
-              <div
-                className="w-1/2 max-w-[18px] rounded-t bg-primary-600 transition-all"
-                style={{ height: `${(bar.issued / max) * 100}%` }}
-                title={`Issued: ${bar.issued}`}
-              />
-              <div
-                className="w-1/2 max-w-[18px] rounded-t bg-accent-300 transition-all"
-                style={{ height: `${(bar.returned / max) * 100}%` }}
-                title={`Returned: ${bar.returned}`}
-              />
-            </div>
-            <span className="text-xs text-gray-400">{bar.label}</span>
+    <div className="rounded-lg border border-gray-100 p-3">
+      <p className="text-xs text-gray-400">
+        {label}
+      </p>
+
+      <p className="mt-1 text-lg font-semibold text-primary-900">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function InsightCard({
+  icon: Icon,
+  title,
+  value,
+  detail,
+}: {
+  icon: typeof TrendingUp;
+  title: string;
+  value: string;
+  detail: string;
+}) {
+  return (
+    <Card>
+      <CardBody>
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
+            <Icon className="h-5 w-5" />
+          </span>
+
+          <div>
+            <p className="text-sm text-gray-500">
+              {title}
+            </p>
+
+            <p className="mt-1 font-serif text-2xl font-semibold text-primary-900">
+              {value}
+            </p>
+
+            <p className="mt-1 text-xs text-gray-400">
+              {detail}
+            </p>
           </div>
-        ))}
-      </div>
-      <div className="mt-4 flex items-center justify-center gap-6 text-xs text-gray-500">
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-primary-600" /> Issued
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-accent-300" /> Returned
-        </span>
-      </div>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function EmptyState({
+  text,
+}: {
+  text: string;
+}) {
+  return (
+    <div className="flex min-h-24 items-center justify-center text-center text-sm text-gray-400">
+      {text}
     </div>
   );
 }

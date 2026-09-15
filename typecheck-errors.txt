@@ -1,0 +1,12 @@
+﻿
+> vite-react-typescript-starter@0.0.0 typecheck
+> tsc --noEmit -p tsconfig.app.json
+
+src/pages/BooksPage.tsx(2299,12): error TS18049: 'copy.accession_number' is possibly 'null' or 'undefined'.
+src/pages/BooksPage.tsx(2373,19): error TS2322: Type 'string | null | undefined' is not assignable to type 'string | number | readonly string[] | undefined'.
+  Type 'null' is not assignable to type 'string | number | readonly string[] | undefined'.
+src/pages/ReportsPage.tsx(489,10): error TS2741: Property 'title' is missing in type '{ children: Element; }' but required in type 'CardHeaderProps'.
+src/pages/ReportsPage.tsx(612,29): error TS2322: Type '"neutral" | "info"' is not assignable to type 'Tone | undefined'.
+  Type '"info"' is not assignable to type 'Tone | undefined'.
+src/pages/ReportsPage.tsx(1077,21): error TS2322: Type '"neutral" | "info"' is not assignable to type 'Tone | undefined'.
+  Type '"info"' is not assignable to type 'Tone | undefined'.

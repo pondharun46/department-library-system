@@ -1,32 +1,77 @@
-import { useState } from 'react';
-import { Bell, Menu, Search, LogOut, ChevronDown } from 'lucide-react';
+import {
+  useState,
+} from 'react';
+
+import {
+  Menu,
+  LogOut,
+  ChevronDown,
+  ShieldCheck,
+} from 'lucide-react';
+
 import { navItemMap } from '@/lib/navigation';
 import { cn } from '@/utils';
-import type { Profile, ViewId } from '@/types';
+
+import type {
+  Profile,
+  ViewId,
+} from '@/types';
 
 interface TopBarProps {
   activeView: ViewId;
   onOpenMobileNav: () => void;
   onLogout: () => void;
+  onNavigate: (view: ViewId) => void;
   profile: Profile;
   roleLabel: string;
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+function getInitials(
+  name: string,
+): string {
+  const trimmed = name.trim();
+
+  if (!trimmed) {
+    return 'U';
   }
-  return name.slice(0, 2).toUpperCase();
+
+  const parts = trimmed.split(/\s+/);
+
+  if (parts.length >= 2) {
+    return (
+      parts[0][0] +
+      parts[parts.length - 1][0]
+    ).toUpperCase();
+  }
+
+  return trimmed
+    .slice(0, 2)
+    .toUpperCase();
 }
 
-export function TopBar({ activeView, onOpenMobileNav, onLogout, profile, roleLabel }: TopBarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const current = navItemMap[activeView];
-  const initials = getInitials(profile.full_name);
+export function TopBar({
+  activeView,
+  onOpenMobileNav,
+  onLogout,
+  profile,
+  roleLabel,
+}: TopBarProps) {
+  const [menuOpen, setMenuOpen] =
+    useState(false);
+
+  const current =
+    navItemMap[activeView];
+
+  const initials = getInitials(
+    profile.full_name,
+  );
+
+  const isAdministrator =
+    profile.role === 'admin';
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-gray-200 bg-white/90 px-4 backdrop-blur md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center border-b border-gray-200 bg-white/90 px-4 backdrop-blur md:px-6">
+      {/* Mobile navigation */}
       <button
         type="button"
         onClick={onOpenMobileNav}
@@ -36,63 +81,113 @@ export function TopBar({ activeView, onOpenMobileNav, onLogout, profile, roleLab
         <Menu className="h-5 w-5" />
       </button>
 
-      <h1 className="font-serif text-lg font-semibold text-primary-900">{current.label}</h1>
+      {/* Current page */}
+      <h1 className="font-serif text-lg font-semibold text-primary-900">
+        {current.label}
+      </h1>
 
-      {/* Search */}
-      <div className="ml-auto hidden sm:block">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <input
-            type="search"
-            placeholder="Search books, members…"
-            className="w-56 rounded-lg border border-gray-300 bg-gray-50 py-2 pl-9 pr-3 text-sm text-primary-900 placeholder:text-gray-400 focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 lg:w-72"
-          />
-        </div>
-      </div>
-
-      {/* Notifications */}
-      <button
-        type="button"
-        className="relative rounded-lg p-2 text-gray-500 hover:bg-gray-100"
-        aria-label="Notifications"
-      >
-        <Bell className="h-5 w-5" />
-        <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-error-500 ring-2 ring-white" />
-      </button>
-
-      {/* Profile */}
-      <div className="relative">
+      {/* Profile menu */}
+      <div className="relative ml-auto">
         <button
           type="button"
-          onClick={() => setMenuOpen((v) => !v)}
+          onClick={() =>
+            setMenuOpen(
+              (value) => !value,
+            )
+          }
           className="flex items-center gap-2 rounded-lg p-1 pr-2 hover:bg-gray-100"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
+          aria-label="Open account menu"
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-700 text-sm font-semibold text-white">
             {initials}
           </span>
+
           <span className="hidden text-left md:block">
-            <span className="block text-sm font-medium leading-tight text-primary-900">{profile.full_name}</span>
-            <span className="block text-xs leading-tight text-gray-400">{roleLabel}</span>
+            <span className="block text-sm font-medium leading-tight text-primary-900">
+              {profile.full_name}
+            </span>
+
+            <span className="block text-xs leading-tight text-gray-400">
+              {roleLabel}
+            </span>
           </span>
-          <ChevronDown className="hidden h-4 w-4 text-gray-400 md:block" />
+
+          <ChevronDown
+            className={cn(
+              'hidden h-4 w-4 text-gray-400 transition-transform md:block',
+              menuOpen &&
+                'rotate-180',
+            )}
+          />
         </button>
 
         {menuOpen && (
           <>
-            <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+            <div
+              className="fixed inset-0 z-10"
+              onClick={() =>
+                setMenuOpen(false)
+              }
+              aria-hidden="true"
+            />
+
             <div
               role="menu"
-              className={cn(
-                'absolute right-0 top-full z-20 mt-2 w-56 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-card-hover'
-              )}
+              aria-label="Account menu"
+              className="absolute left-0 top-full z-20 mt-2 w-60 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-card-hover"
             >
+              {/* Account information */}
               <div className="border-b border-gray-100 px-4 py-3">
-                <p className="text-sm font-medium text-primary-900">{profile.full_name}</p>
-                <p className="text-xs text-gray-400">{profile.email}</p>
-                <p className="mt-1 text-xs font-medium text-primary-600">{roleLabel}</p>
+                <div className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-700 text-xs font-semibold text-white">
+                    {initials}
+                  </span>
+
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-primary-900">
+                      {profile.full_name}
+                    </p>
+
+                    <p className="truncate text-xs text-gray-400">
+                      {profile.email}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium',
+                      isAdministrator
+                        ? 'bg-primary-100 text-primary-800'
+                        : 'bg-gray-100 text-gray-600',
+                    )}
+                  >
+                    {isAdministrator && (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    )}
+
+                    {roleLabel}
+                  </span>
+
+                  <span
+                    className={cn(
+                      'text-xs font-medium',
+                      profile.is_active
+                        ? 'text-success-600'
+                        : 'text-error-600',
+                    )}
+                  >
+                    {profile.is_active
+                      ? 'Active'
+                      : 'Inactive'}
+                  </span>
+                </div>
               </div>
+
+              {/* Sign out */}
               <button
                 type="button"
                 role="menuitem"

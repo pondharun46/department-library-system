@@ -1,0 +1,1341 @@
+import { useState, useEffect, useMemo, type FormEvent } from 'react';
+import {
+  BookOpen,
+  User as UserIcon,
+  X,
+  Search,
+  CheckCircle,
+  AlertTriangle,
+} from 'lucide-react';
+
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardBody, CardHeader } from '@/components/ui/Card';
+import { Spinner } from '@/components/ui/Spinner';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { useAuth } from '@/hooks/useAuth';
+
+import { getMembers } from '@/services/members';
+import { getBooks } from '@/services/books';
+import {
+  getActiveLoans,
+  issueBook,
+  returnBookWithCondition,
+} from '@/services/loans';
+
+import type {
+  ProfileWithMember,
+  BookWithDetails,
+  LoanWithDetails,
+  BookCopy,
+} from '@/types';
+
+type ReturnCondition =
+  | 'good'
+  | 'minor_damage'
+  | 'major_damage'
+  | 'lost';
+
+type ReturnResolution = 'replace' | 'charge';
+
+export function IssueReturnPage() {
+  const { profile: currentUser } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<'issue' | 'return'>('issue');
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const [members, setMembers] = useState<ProfileWithMember[]>([]);
+  const [books, setBooks] = useState<BookWithDetails[]>([]);
+  const [activeLoans, setActiveLoans] = useState<LoanWithDetails[]>([]);
+
+  const [memberSearch, setMemberSearch] = useState('');
+  const [selectedMember, setSelectedMember] =
+    useState<ProfileWithMember | null>(null);
+
+  const [copySearch, setCopySearch] = useState('');
+  const [selectedCopy, setSelectedCopy] = useState<{
+    book: BookWithDetails;
+    copy: BookCopy;
+  } | null>(null);
+
+  const [dueDate, setDueDate] = useState<string>(
+    new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0]
+  );
+
+  const [processing, setProcessing] = useState(false);
+
+  // Return dialog state
+  const [returnLoan, setReturnLoan] =
+    useState<LoanWithDetails | null>(null);
+
+  const [returnCondition, setReturnCondition] =
+    useState<ReturnCondition>('good');
+
+  const [returnResolution, setReturnResolution] =
+    useState<ReturnResolution | null>(null);
+
+  // Amount decided manually by the librarian.
+  // This is intentionally NOT calculated automatically.
+  const [librarianCharge, setLibrarianCharge] = useState('');
+
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const [membersData, booksData, loansData] = await Promise.all([
+        getMembers(),
+        getBooks(),
+        getActiveLoans(),
+      ]);
+
+      setMembers(membersData.filter((m) => m.member !== null));
+      setBooks(booksData);
+      setActiveLoans(loansData);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Failed to load data'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const filteredMembers = useMemo(() => {
+    if (!memberSearch) return [];
+
+    const q = memberSearch.toLowerCase();
+
+    return members
+      .filter(
+        (m) =>
+          m.full_name.toLowerCase().includes(q) ||
+          m.email.toLowerCase().includes(q) ||
+          m.member?.member_code.toLowerCase().includes(q) ||
+          m.register_number?.toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+  }, [members, memberSearch]);
+
+  const availableCopies = useMemo(() => {
+    if (!copySearch) return [];
+
+    const q = copySearch.toLowerCase();
+
+    const results: {
+      book: BookWithDetails;
+      copy: BookCopy;
+    }[] = [];
+
+    for (const book of books) {
+      if (
+        book.title.toLowerCase().includes(q) ||
+        book.isbn?.toLowerCase().includes(q)
+      ) {
+        for (const copy of book.copies) {
+          if (copy.status === 'available') {
+            results.push({ book, copy });
+          }
+        }
+      } else {
+        for (const copy of book.copies) {
+          if (
+            copy.status === 'available' &&
+            (
+              copy.accession_number
+                ?.toLowerCase()
+                .includes(q) ||
+              copy.barcode?.toLowerCase().includes(q)
+            )
+          ) {
+            results.push({ book, copy });
+          }
+        }
+      }
+    }
+
+    return results.slice(0, 5);
+  }, [books, copySearch]);
+
+  const memberActiveLoansCount = selectedMember
+    ? activeLoans.filter(
+        (l) => l.member_id === selectedMember.member?.id
+      ).length
+    : 0;
+
+  const isEligible =
+    selectedMember?.member?.is_active &&
+    memberActiveLoansCount <
+      (selectedMember.member?.max_books || 0);
+
+  const handleIssue = async (e: FormEvent) => {
+    e.preventDefault();
+
+    if (!selectedMember?.member || !selectedCopy || !currentUser) {
+      return;
+    }
+
+    setProcessing(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      await issueBook(
+        selectedMember.member.id,
+        selectedCopy.copy.id,
+        dueDate
+      );
+
+      setSuccess(
+        `Successfully issued "${selectedCopy.book.title}" to ${selectedMember.full_name}.`
+      );
+
+      setSelectedMember(null);
+      setSelectedCopy(null);
+      setMemberSearch('');
+      setCopySearch('');
+
+      await loadData();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Failed to issue book'
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  // Open the return dialog.
+  const handleReturn = (loan: LoanWithDetails) => {
+    if (!currentUser) return;
+
+    setReturnLoan(loan);
+    setReturnCondition('good');
+    setReturnResolution(null);
+    setLibrarianCharge('');
+    setError('');
+    setSuccess('');
+  };
+
+  /*
+   * The 50% value is ONLY a reference for the librarian.
+   *
+   * The actual amount for minor damage is entered manually
+   * by the librarian.
+   */
+  const getBookReferencePrice = (
+    loan: LoanWithDetails
+  ): number => {
+    return Number(
+      loan.book_copy.replacement_price ?? 0
+    );
+  };
+
+  const getMinorDamageReference = (
+    loan: LoanWithDetails
+  ): number => {
+    const price = getBookReferencePrice(loan);
+
+    return Math.round(price * 0.5 * 100) / 100;
+  };
+
+  const requiresResolution =
+    returnCondition === 'major_damage' ||
+    returnCondition === 'lost';
+
+  const requiresLibrarianAmount =
+    returnCondition === 'minor_damage' ||
+    (
+      requiresResolution &&
+      returnResolution === 'charge'
+    );
+
+  const enteredChargeAmount = Number(librarianCharge);
+
+  const hasValidLibrarianAmount =
+    librarianCharge.trim() !== '' &&
+    Number.isFinite(enteredChargeAmount) &&
+    enteredChargeAmount > 0;
+
+  const canConfirmReturn =
+    !processing &&
+    returnLoan !== null &&
+    (!requiresResolution || returnResolution !== null) &&
+    (!requiresLibrarianAmount || hasValidLibrarianAmount);
+
+  const confirmReturn = async () => {
+    if (!returnLoan || !currentUser) return;
+
+    if (
+      requiresResolution &&
+      !returnResolution
+    ) {
+      setError(
+        'Please choose Replace or Charge before processing the return.'
+      );
+      return;
+    }
+
+    if (
+      requiresLibrarianAmount &&
+      !hasValidLibrarianAmount
+    ) {
+      setError(
+        'Please enter the amount decided by the librarian.'
+      );
+      return;
+    }
+
+    setProcessing(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      /*
+       * IMPORTANT:
+       *
+       * The current returnBookWithCondition service only accepts
+       * condition + resolution. The manually entered amount is
+       * therefore not sent yet.
+       *
+       * We will add that parameter in the next step when we modify
+       * src/services/loans.ts and the Supabase return function.
+       */
+      const result = await returnBookWithCondition(
+        returnLoan.id,
+        returnCondition,
+        returnResolution ?? undefined,
+        requiresLibrarianAmount
+          ? enteredChargeAmount
+          : undefined
+      );
+
+      const resultRecord =
+        result &&
+        typeof result === 'object'
+          ? (result as Record<string, unknown>)
+          : null;
+
+      const returnedFineAmount =
+        typeof resultRecord?.fine_amount === 'number'
+          ? resultRecord.fine_amount
+          : 0;
+
+      if (returnCondition === 'minor_damage') {
+        setSuccess(
+          `Book return processed. Librarian-assessed amount: ₹${enteredChargeAmount.toFixed(
+            2
+          )}.`
+        );
+      } else if (
+        requiresResolution &&
+        returnResolution === 'charge'
+      ) {
+        setSuccess(
+          `Book return processed. Librarian-assessed charge: ₹${enteredChargeAmount.toFixed(
+            2
+          )}.`
+        );
+      } else if (returnedFineAmount > 0) {
+        setSuccess(
+          `Book returned successfully. Recorded amount: ₹${Number(
+            returnedFineAmount
+          ).toFixed(2)}.`
+        );
+      } else if (
+        returnCondition === 'good'
+      ) {
+        setSuccess(
+          'Book returned successfully. No condition-related charge.'
+        );
+      } else if (
+        returnCondition === 'major_damage' &&
+        returnResolution === 'replace'
+      ) {
+        setSuccess(
+          'Return processed with replacement resolution.'
+        );
+      } else if (
+        returnCondition === 'lost' &&
+        returnResolution === 'replace'
+      ) {
+        setSuccess(
+          'Lost book recorded with replacement resolution.'
+        );
+      } else {
+        setSuccess(
+          'Book return processed successfully.'
+        );
+      }
+
+      setReturnLoan(null);
+      setReturnCondition('good');
+      setReturnResolution(null);
+      setLibrarianCharge('');
+
+      await loadData();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Failed to return book'
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  if (loading && members.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Spinner label="Loading circulation data..." />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-serif text-2xl font-semibold text-primary-900">
+            Issue & Return
+          </h2>
+
+          <p className="mt-1 text-sm text-gray-500">
+            Handle book circulation — issue and return transactions.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <Feedback
+          tone="error"
+          message={error}
+          onDismiss={() => setError('')}
+        />
+      )}
+
+      {success && (
+        <Feedback
+          tone="success"
+          message={success}
+          onDismiss={() => setSuccess('')}
+        />
+      )}
+
+      <div className="flex gap-4 border-b border-gray-200">
+        <button
+          className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+            activeTab === 'issue'
+              ? 'border-primary-600 text-primary-700'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+          onClick={() => setActiveTab('issue')}
+        >
+          Issue Book
+        </button>
+
+        <button
+          className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+            activeTab === 'return'
+              ? 'border-primary-600 text-primary-700'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+          onClick={() => setActiveTab('return')}
+        >
+          Return Book / Active Loans
+        </button>
+      </div>
+
+      {activeTab === 'issue' && (
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Member Selection */}
+          <Card>
+            <CardHeader
+              title="1. Select Member"
+              action={
+                <UserIcon className="h-5 w-5 text-gray-400" />
+              }
+            />
+
+            <CardBody>
+              {!selectedMember ? (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Search Member
+                    </label>
+
+                    <div className="relative">
+                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                        <Search className="h-4 w-4 text-gray-400" />
+                      </div>
+
+                      <input
+                        type="text"
+                        className="input pl-10"
+                        placeholder="Name, email, member code..."
+                        value={memberSearch}
+                        onChange={(e) =>
+                          setMemberSearch(e.target.value)
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {memberSearch && (
+                    <div className="mt-2 divide-y rounded-md border border-gray-200 shadow-sm overflow-hidden">
+                      {filteredMembers.length > 0 ? (
+                        filteredMembers.map((m) => (
+                          <button
+                            key={m.id}
+                            className="w-full flex items-center justify-between p-3 hover:bg-gray-50 text-left transition-colors"
+                            onClick={() => {
+                              setSelectedMember(m);
+                              setMemberSearch('');
+                            }}
+                          >
+                            <div>
+                              <p className="font-medium text-sm text-primary-900">
+                                {m.full_name}
+                              </p>
+
+                              <p className="text-xs text-gray-500">
+                                {m.member?.member_code} • {m.email}
+                              </p>
+                            </div>
+
+                            <Badge
+                              tone={
+                                m.member?.is_active
+                                  ? 'success'
+                                  : 'error'
+                              }
+                            >
+                              {m.member?.is_active
+                                ? 'Active'
+                                : 'Inactive'}
+                            </Badge>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="p-3 text-sm text-gray-500 text-center">
+                          No members found
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between p-4 bg-gray-50 rounded-lg border border-gray-100">
+                    <div>
+                      <h4 className="font-medium text-primary-900">
+                        {selectedMember.full_name}
+                      </h4>
+
+                      <p className="text-sm text-gray-600 mb-2">
+                        {selectedMember.member?.member_code} •{' '}
+                        {selectedMember.member?.membership_type}
+                      </p>
+
+                      <div className="flex flex-wrap gap-2 text-xs mt-2">
+                        <Badge
+                          tone={
+                            selectedMember.member?.is_active
+                              ? 'success'
+                              : 'error'
+                          }
+                        >
+                          {selectedMember.member?.is_active
+                            ? 'Account Active'
+                            : 'Account Inactive'}
+                        </Badge>
+
+                        <Badge
+                          tone={
+                            memberActiveLoansCount >=
+                            (selectedMember.member?.max_books || 0)
+                              ? 'error'
+                              : 'success'
+                          }
+                        >
+                          {memberActiveLoansCount} /{' '}
+                          {selectedMember.member?.max_books} Books
+                          Borrowed
+                        </Badge>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setSelectedMember(null)}
+                      className="text-gray-400 hover:text-gray-600"
+                      aria-label="Change member"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  {!isEligible && (
+                    <div className="flex items-center gap-2 text-sm text-error-700 bg-error-50 p-3 rounded-md">
+                      <AlertTriangle className="h-4 w-4" />
+
+                      <span>
+                        This member is not eligible to borrow more books.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Book Selection */}
+          <Card>
+            <CardHeader
+              title="2. Select Book Copy"
+              action={
+                <BookOpen className="h-5 w-5 text-gray-400" />
+              }
+            />
+
+            <CardBody>
+              {!selectedCopy ? (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Search Available Copies
+                    </label>
+
+                    <div className="relative">
+                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                        <Search className="h-4 w-4 text-gray-400" />
+                      </div>
+
+                      <input
+                        type="text"
+                        className="input pl-10"
+                        placeholder="Title, ISBN, Accession No..."
+                        value={copySearch}
+                        onChange={(e) =>
+                          setCopySearch(e.target.value)
+                        }
+                        disabled={!selectedMember || !isEligible}
+                      />
+                    </div>
+                  </div>
+
+                  {copySearch && (
+                    <div className="mt-2 divide-y rounded-md border border-gray-200 shadow-sm overflow-hidden">
+                      {availableCopies.length > 0 ? (
+                        availableCopies.map((item) => (
+                          <button
+                            key={item.copy.id}
+                            className="w-full flex items-center justify-between p-3 hover:bg-gray-50 text-left transition-colors"
+                            onClick={() => {
+                              setSelectedCopy(item);
+                              setCopySearch('');
+                            }}
+                          >
+                            <div>
+                              <p className="font-medium text-sm text-primary-900 truncate max-w-[200px]">
+                                {item.book.title}
+                              </p>
+
+                              <p className="text-xs text-gray-500">
+                                Acc No: {item.copy.accession_number}
+                              </p>
+                            </div>
+
+                            <Badge tone="success">
+                              Available
+                            </Badge>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="p-3 text-sm text-gray-500 text-center">
+                          No available copies found
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between p-4 bg-gray-50 rounded-lg border border-gray-100">
+                    <div>
+                      <h4 className="font-medium text-primary-900">
+                        {selectedCopy.book.title}
+                      </h4>
+
+                      <p className="text-sm text-gray-600 mb-2">
+                        Accession No:{' '}
+                        {selectedCopy.copy.accession_number}
+                      </p>
+
+                      <div className="flex flex-wrap gap-2 text-xs mt-2">
+                        <Badge tone="success">Available</Badge>
+
+                        <Badge tone="primary">
+                          Condition: {selectedCopy.copy.condition}
+                        </Badge>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setSelectedCopy(null)}
+                      className="text-gray-400 hover:text-gray-600"
+                      aria-label="Change book"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Issue Action */}
+          <div className="md:col-span-2">
+            <Card>
+              <CardBody>
+                <form
+                  onSubmit={handleIssue}
+                  className="flex flex-col sm:flex-row items-end justify-between gap-4"
+                >
+                  <div className="w-full sm:w-auto flex-1">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Due Date
+                    </label>
+
+                    <input
+                      type="date"
+                      className="input max-w-sm"
+                      required
+                      value={dueDate}
+                      onChange={(e) =>
+                        setDueDate(e.target.value)
+                      }
+                      disabled={
+                        !selectedMember ||
+                        !selectedCopy ||
+                        !isEligible
+                      }
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={
+                      !selectedMember ||
+                      !selectedCopy ||
+                      !isEligible
+                    }
+                    loading={processing}
+                    className="w-full sm:w-auto"
+                  >
+                    Issue Book
+                  </Button>
+                </form>
+              </CardBody>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'return' && (
+        <Card>
+          <CardHeader
+            title="Active Loans"
+            subtitle={`${activeLoans.length} active loans`}
+          />
+
+          <CardBody className="p-0">
+            {activeLoans.length === 0 ? (
+              <EmptyState
+                icon={CheckCircle}
+                title="No active loans"
+                description="All issued books have been returned."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[850px] text-left text-sm">
+                  <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
+                    <tr>
+                      <th className="px-5 py-3">Book</th>
+                      <th className="px-5 py-3">Member</th>
+                      <th className="px-5 py-3">Issue Date</th>
+                      <th className="px-5 py-3">Due Date</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody className="divide-y divide-gray-100">
+                    {activeLoans.map((loan) => {
+                      const today = new Date();
+
+                      const todayDate = `${today.getFullYear()}-${String(
+                        today.getMonth() + 1
+                      ).padStart(2, '0')}-${String(
+                        today.getDate()
+                      ).padStart(2, '0')}`;
+
+                      const isOverdue =
+                        loan.due_date.slice(0, 10) <
+                        todayDate;
+
+                      return (
+                        <tr
+                          key={loan.id}
+                          className="hover:bg-gray-50"
+                        >
+                          <td className="px-5 py-4">
+                            <p className="font-medium text-primary-900">
+                              {loan.book_copy.book?.title}
+                            </p>
+
+                            <p className="mt-0.5 text-xs text-gray-500">
+                              Acc: {loan.book_copy.accession_number}
+                            </p>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <p className="font-medium text-gray-900">
+                              {loan.member.profile.full_name}
+                            </p>
+
+                            <p className="text-xs text-gray-500">
+                              {loan.member.member_code}
+                            </p>
+                          </td>
+
+                          <td className="px-5 py-4 text-gray-600">
+                            {loan.issued_at.slice(0, 10)}
+                          </td>
+
+                          <td
+                            className={`px-5 py-4 ${
+                              isOverdue
+                                ? 'text-error-600 font-medium'
+                                : 'text-gray-600'
+                            }`}
+                          >
+                            {loan.due_date.slice(0, 10)}
+
+                            {isOverdue && (
+                              <p className="text-xs text-error-500 mt-1">
+                                Overdue by{' '}
+                                {Math.floor(
+                                  (new Date().getTime() -
+                                    new Date(
+                                      loan.due_date
+                                    ).getTime()) /
+                                    (1000 * 3600 * 24)
+                                )}{' '}
+                                days
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <Badge
+                              tone={
+                                isOverdue
+                                  ? 'error'
+                                  : 'accent'
+                              }
+                            >
+                              {isOverdue
+                                ? 'Overdue'
+                                : 'Active'}
+                            </Badge>
+                          </td>
+
+                          <td className="px-5 py-4 text-right">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                handleReturn(loan)
+                              }
+                              disabled={processing}
+                            >
+                              Process Return
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      )}
+
+      {/* Return Condition Dialog */}
+      {returnLoan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="flex w-full max-w-lg max-h-[90vh] flex-col rounded-xl bg-white shadow-xl">
+            <div className="flex items-start justify-between border-b border-gray-200 p-5">
+              <div>
+                <h3 className="text-lg font-semibold text-primary-900">
+                  Process Book Return
+                </h3>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  {returnLoan.book_copy.book?.title}
+                </p>
+
+                <p className="text-xs text-gray-500">
+                  Accession No:{' '}
+                  {returnLoan.book_copy.accession_number}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setReturnLoan(null)}
+                className="text-gray-400 hover:text-gray-600"
+                disabled={processing}
+                aria-label="Close return dialog"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Condition */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Book Condition{' '}
+                  <span className="text-error-600">*</span>
+                </label>
+
+                <select
+                  className="input"
+                  value={returnCondition}
+                  onChange={(e) => {
+                    const value =
+                      e.target.value as ReturnCondition;
+
+                    setReturnCondition(value);
+
+                    if (
+                      value !== 'major_damage' &&
+                      value !== 'lost'
+                    ) {
+                      setReturnResolution(null);
+                    }
+
+                    setLibrarianCharge('');
+                  }}
+                  disabled={processing}
+                >
+                  <option value="good">
+                    Good
+                  </option>
+
+                  <option value="minor_damage">
+                    Minor Damage
+                  </option>
+
+                  <option value="major_damage">
+                    Major Damage
+                  </option>
+
+                  <option value="lost">
+                    Lost
+                  </option>
+                </select>
+              </div>
+
+              {/* GOOD */}
+              {returnCondition === 'good' && (
+                <div className="rounded-lg border border-green-200 bg-green-50 p-4">
+                  <p className="text-sm font-medium text-green-900">
+                    Good condition
+                  </p>
+
+                  <p className="mt-1 text-sm text-green-800">
+                    The book is returned in good condition.
+                  </p>
+
+                  <p className="mt-2 text-lg font-semibold text-green-900">
+                    No condition-related charge
+                  </p>
+                </div>
+              )}
+
+              {/* MINOR DAMAGE */}
+              {returnCondition === 'minor_damage' && (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
+                    <p className="text-sm font-semibold text-yellow-900">
+                      Minor Damage
+                    </p>
+
+                    <p className="mt-1 text-sm text-yellow-800">
+                      The librarian decides the actual amount to
+                      charge.
+                    </p>
+
+                    <div className="mt-3 space-y-1">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-yellow-800">
+                          Book reference price
+                        </span>
+
+                        <span className="font-medium text-yellow-900">
+                          ₹
+                          {getBookReferencePrice(
+                            returnLoan
+                          ).toFixed(2)}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-between text-sm">
+                        <span className="text-yellow-800">
+                          50% reference amount
+                        </span>
+
+                        <span className="font-medium text-yellow-900">
+                          ₹
+                          {getMinorDamageReference(
+                            returnLoan
+                          ).toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="mt-3 text-xs text-yellow-700">
+                      The 50% amount is only a reference. The
+                      system will not automatically charge it.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Amount decided by Librarian{' '}
+                      <span className="text-error-600">*</span>
+                    </label>
+
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
+                        ₹
+                      </span>
+
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="input pl-8"
+                        placeholder="Enter amount"
+                        value={librarianCharge}
+                        onChange={(e) =>
+                          setLibrarianCharge(
+                            e.target.value
+                          )
+                        }
+                        disabled={processing}
+                      />
+                    </div>
+
+                    <p className="mt-1 text-xs text-gray-500">
+                      Enter the actual amount decided after
+                      inspecting the damage.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* MAJOR DAMAGE / LOST */}
+              {requiresResolution && (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                    <p className="text-sm font-semibold text-red-900">
+                      {returnCondition === 'lost'
+                        ? 'Lost Book'
+                        : 'Major Damage'}
+                    </p>
+
+                    <p className="mt-1 text-sm text-red-800">
+                      Choose how the issue will be resolved.
+                    </p>
+
+                    <p className="mt-2 text-xs text-red-700">
+                      The system will not automatically calculate
+                      a replacement charge.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Resolution{' '}
+                      <span className="text-error-600">*</span>
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      {/* REPLACE */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReturnResolution('replace');
+                          setLibrarianCharge('');
+                        }}
+                        disabled={processing}
+                        className={`rounded-lg border p-4 text-left transition-colors ${
+                          returnResolution === 'replace'
+                            ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600'
+                            : 'border-gray-200 hover:border-gray-400'
+                        }`}
+                      >
+                        <p className="font-medium text-gray-900">
+                          Replace Book
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          Student provides a replacement.
+                        </p>
+
+                        <p className="mt-2 font-semibold text-gray-900">
+                          No automatic charge
+                        </p>
+                      </button>
+
+                      {/* CHARGE */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReturnResolution('charge')
+                        }
+                        disabled={processing}
+                        className={`rounded-lg border p-4 text-left transition-colors ${
+                          returnResolution === 'charge'
+                            ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600'
+                            : 'border-gray-200 hover:border-gray-400'
+                        }`}
+                      >
+                        <p className="font-medium text-gray-900">
+                          Charge Student
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          Librarian decides the amount.
+                        </p>
+
+                        <p className="mt-2 font-semibold text-gray-900">
+                          Manual amount
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* REPLACEMENT */}
+                  {returnResolution === 'replace' && (
+                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
+                      <p className="text-sm font-semibold text-blue-900">
+                        Replacement required
+                      </p>
+
+                      <p className="mt-1 text-sm text-blue-800">
+                        The student must provide the replacement
+                        book. The librarian should verify the
+                        replacement before completing the return.
+                      </p>
+
+                      <div className="mt-3 rounded-md bg-white p-3 border border-blue-100">
+                        <p className="text-sm font-medium text-gray-900">
+                          Replacement received
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          Replacement verification will be handled
+                          when we complete the replacement workflow.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CHARGE */}
+                  {returnResolution === 'charge' && (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Amount decided by Librarian{' '}
+                          <span className="text-error-600">*</span>
+                        </label>
+
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
+                            ₹
+                          </span>
+
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="input pl-8"
+                            placeholder="Enter amount"
+                            value={librarianCharge}
+                            onChange={(e) =>
+                              setLibrarianCharge(
+                                e.target.value
+                              )
+                            }
+                            disabled={processing}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
+                        <p className="text-xs text-gray-600">
+                          This amount is determined by the
+                          librarian. The system does not apply
+                          the previous automatic 2× calculation.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* RETURN SUMMARY */}
+              <div className="rounded-lg bg-gray-50 p-4">
+                <p className="text-sm font-medium text-gray-900">
+                  Return Summary
+                </p>
+
+                <div className="mt-3 space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">
+                      Condition
+                    </span>
+
+                    <span className="font-medium text-gray-900">
+                      {returnCondition === 'good'
+                        ? 'Good'
+                        : returnCondition === 'minor_damage'
+                        ? 'Minor Damage'
+                        : returnCondition === 'major_damage'
+                        ? 'Major Damage'
+                        : 'Lost'}
+                    </span>
+                  </div>
+
+                  {returnResolution && (
+                    <div className="flex justify-between">
+                      <span className="text-gray-600">
+                        Resolution
+                      </span>
+
+                      <span className="font-medium text-gray-900">
+                        {returnResolution === 'replace'
+                          ? 'Replace'
+                          : 'Charge'}
+                      </span>
+                    </div>
+                  )}
+
+                  {(returnCondition === 'minor_damage' ||
+                    (
+                      requiresResolution &&
+                      returnResolution === 'charge'
+                    )) &&
+                    hasValidLibrarianAmount && (
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">
+                          Librarian-assessed amount
+                        </span>
+
+                        <span className="font-semibold text-gray-900">
+                          ₹
+                          {enteredChargeAmount.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                </div>
+
+                <p className="mt-3 text-xs text-gray-500">
+                  Any overdue fine is handled separately and is
+                  not included in the condition amount.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 justify-end gap-3 border-t border-gray-200 bg-white p-5">
+              <Button
+                type="button"
+                onClick={() => {
+                  setReturnLoan(null);
+                  setReturnCondition('good');
+                  setReturnResolution(null);
+                  setLibrarianCharge('');
+                }}
+                disabled={processing}
+              >
+                Cancel
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => void confirmReturn()}
+                disabled={!canConfirmReturn}
+                loading={processing}
+              >
+                Confirm Return
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Feedback({
+  tone,
+  message,
+  onDismiss,
+}: {
+  tone: 'success' | 'error';
+  message: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
+        tone === 'success'
+          ? 'border-success-200 bg-success-50 text-success-700'
+          : 'border-error-200 bg-error-50 text-error-700'
+      }`}
+      role="status"
+    >
+      <span>{message}</span>
+
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss message"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}

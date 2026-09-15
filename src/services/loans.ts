@@ -1,0 +1,387 @@
+import { supabase } from '@/lib/supabase';
+import type {
+  Book,
+  BookCopy,
+  LoanWithDetails,
+  Member,
+  Profile,
+} from '@/types';
+
+interface LoanQueryRow {
+  id: string;
+  member_id: string;
+  book_copy_id: string;
+  issued_by: string;
+  issued_at: string;
+  due_date: string;
+  returned_at: string | null;
+  returned_to: string | null;
+  status: LoanWithDetails['status'];
+  renewal_count: number;
+  created_at: string;
+  updated_at: string;
+  member:
+    | (Member & { profile: Profile | Profile[] | null })
+    | Array<Member & { profile: Profile | Profile[] | null }>
+    | null;
+  book_copy:
+    | (BookCopy & { book: Book | Book[] | null })
+    | Array<BookCopy & { book: Book | Book[] | null }>
+    | null;
+}
+
+function unwrapRelation<T>(value: T | T[] | null): T | null {
+  return Array.isArray(value) ? value[0] ?? null : value;
+}
+
+function normalizeLoanError(error: unknown, fallback: string): Error {
+  const details =
+    typeof error === 'object' && error !== null
+      ? (error as Record<string, unknown>)
+      : {};
+
+  const message =
+    typeof details.message === 'string'
+      ? details.message.toLowerCase()
+      : '';
+
+  const code =
+    typeof details.code === 'string'
+      ? details.code
+      : '';
+
+  if (
+    message.includes('not authenticated') ||
+    message.includes('unauthorized') ||
+    code === '42501'
+  ) {
+    return new Error(
+      'You do not have permission to process circulation transactions.'
+    );
+  }
+
+  if (message.includes('member not found')) {
+    return new Error('The selected member was not found.');
+  }
+
+  if (message.includes('inactive') || message.includes('expired')) {
+    return new Error('This member is not eligible to borrow books.');
+  }
+
+  if (message.includes('borrowing limit')) {
+    return new Error('This member has reached their borrowing limit.');
+  }
+
+  if (message.includes('copy not found')) {
+    return new Error('The selected book copy was not found.');
+  }
+
+  if (message.includes('not available')) {
+    return new Error(
+      'That book copy is no longer available. Refresh and choose another copy.'
+    );
+  }
+
+  if (message.includes('loan not found')) {
+    return new Error(
+      'The selected loan was not found. Refresh the active loans list.'
+    );
+  }
+
+  if (
+    message.includes('already closed') ||
+    message.includes('already returned')
+  ) {
+    return new Error(
+      'This loan has already been closed. Refresh the active loans list.'
+    );
+  }
+
+  if (message.includes('copy is not issued')) {
+    return new Error(
+      'This copy is no longer marked as issued. Refresh the active loans list.'
+    );
+  }
+
+  if (message.includes('due date')) {
+    return new Error('Due date must be today or a future date.');
+  }
+
+  if (
+    message.includes('resolution') ||
+    message.includes('replace or charge')
+  ) {
+    return new Error(
+      'Major damage or lost books require a resolution: Replace or Charge.'
+    );
+  }
+
+  if (
+    message.includes('failed to fetch') ||
+    message.includes('network')
+  ) {
+    return new Error(
+      'Unable to reach the circulation database. Check your connection and try again.'
+    );
+  }
+
+  return new Error(
+  typeof details.message === 'string'
+    ? details.message
+    : fallback
+);
+}
+
+function localCalendarDate(): string {
+  const today = new Date();
+
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+function validateDueDate(dueDate: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    throw new Error('Choose a valid due date.');
+  }
+
+  const [year, month, day] = dueDate.split('-').map(Number);
+
+  const calendarDate = new Date(
+    Date.UTC(year, month - 1, day)
+  );
+
+  if (
+    calendarDate.getUTCFullYear() !== year ||
+    calendarDate.getUTCMonth() !== month - 1 ||
+    calendarDate.getUTCDate() !== day
+  ) {
+    throw new Error('Choose a valid due date.');
+  }
+
+  if (dueDate < localCalendarDate()) {
+    throw new Error(
+      'Due date must be today or a future date.'
+    );
+  }
+}
+
+/**
+ * Converts a database loan row into the application's LoanWithDetails shape.
+ *
+ * Returns null when a related record is not visible to the current user's
+ * RLS scope. This is important for restricted roles such as HOD, where a
+ * loan may exist but its related member/profile may not be visible.
+ */
+function mapLoanRow(
+  row: LoanQueryRow
+): LoanWithDetails | null {
+  const member = unwrapRelation(row.member);
+  const bookCopy = unwrapRelation(row.book_copy);
+
+  const profile = member
+    ? unwrapRelation(member.profile)
+    : null;
+
+  const book = bookCopy
+    ? unwrapRelation(bookCopy.book)
+    : null;
+
+  if (!member || !profile || !bookCopy || !book) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    member_id: row.member_id,
+    book_copy_id: row.book_copy_id,
+    issued_by: row.issued_by,
+    issued_at: row.issued_at,
+    due_date: row.due_date,
+    returned_at: row.returned_at,
+    returned_to: row.returned_to,
+    status: row.status,
+    renewal_count: row.renewal_count,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    member: {
+      ...member,
+      profile,
+    },
+    book_copy: {
+      ...bookCopy,
+      book,
+    },
+  };
+}
+
+function mapVisibleLoans(
+  rows: LoanQueryRow[]
+): LoanWithDetails[] {
+  return rows
+    .map(mapLoanRow)
+    .filter(
+      (loan): loan is LoanWithDetails =>
+        loan !== null
+    );
+}
+
+export async function getActiveLoans(): Promise<LoanWithDetails[]> {
+  const { data, error } = await supabase
+    .from('loans')
+    .select(
+      '*, member:members(*, profile:profiles(*)), book_copy:book_copies(*, book:books(*))'
+    )
+    .in('status', ['active', 'overdue'])
+    .order('issued_at', { ascending: false });
+
+  if (error) {
+    throw normalizeLoanError(
+      error,
+      'Unable to load active loans.'
+    );
+  }
+
+  return mapVisibleLoans(
+    (data ?? []) as unknown as LoanQueryRow[]
+  );
+}
+
+export async function getLoanHistory(): Promise<LoanWithDetails[]> {
+  const { data, error } = await supabase
+    .from('loans')
+    .select(
+      '*, member:members(*, profile:profiles(*)), book_copy:book_copies(*, book:books(*))'
+    )
+    .in('status', ['returned', 'lost'])
+    .order('returned_at', { ascending: false })
+    .limit(100);
+
+  if (error) {
+    throw normalizeLoanError(
+      error,
+      'Unable to load loan history.'
+    );
+  }
+
+  return mapVisibleLoans(
+    (data ?? []) as unknown as LoanQueryRow[]
+  );
+}
+
+export async function issueBook(
+  memberId: string,
+  bookCopyId: string,
+  dueDate: string
+) {
+  validateDueDate(dueDate);
+
+  const { data, error } = await supabase.rpc(
+    'issue_book',
+    {
+      p_member_id: memberId,
+      p_book_copy_id: bookCopyId,
+      p_due_date: dueDate,
+    }
+  );
+
+  if (error) {
+    throw normalizeLoanError(
+      error,
+      'Unable to issue the book.'
+    );
+  }
+
+  return data;
+}
+
+export async function returnBook(
+  loanId: string
+) {
+  const { error } = await supabase.rpc(
+    'return_book',
+    {
+      p_loan_id: loanId,
+    }
+  );
+
+  if (error) {
+    throw normalizeLoanError(
+      error,
+      'Unable to return the book.'
+    );
+  }
+
+  return true;
+}
+
+export async function returnBookWithCondition(
+  loanId: string,
+  condition:
+    | 'good'
+    | 'minor_damage'
+    | 'major_damage'
+    | 'lost',
+  resolution?: 'replace' | 'charge',
+  librarianCharge?: number
+) {
+  // Major damage and lost require a resolution.
+  if (
+    (condition === 'major_damage' || condition === 'lost') &&
+    !resolution
+  ) {
+    throw new Error(
+      'Please choose Replace or Charge for major damage or lost books.'
+    );
+  }
+
+  // Minor damage requires a librarian-defined amount.
+  if (
+    condition === 'minor_damage' &&
+    (librarianCharge === undefined || librarianCharge <= 0)
+  ) {
+    throw new Error(
+      'Please enter the amount decided by the librarian.'
+    );
+  }
+
+  // Major damage / Lost require an amount only when
+  // Charge Student is selected.
+  if (
+    (condition === 'major_damage' || condition === 'lost') &&
+    resolution === 'charge' &&
+    (librarianCharge === undefined || librarianCharge <= 0)
+  ) {
+    throw new Error(
+      'Please enter the amount decided by the librarian.'
+    );
+  }
+
+  // Send the librarian's amount only when a charge applies.
+  const chargeAmount =
+    condition === 'minor_damage' ||
+    resolution === 'charge'
+      ? librarianCharge
+      : undefined;
+
+  const { data, error } = await supabase.rpc(
+    'return_book_with_condition',
+    {
+      p_loan_id: loanId,
+      p_returned_to: null,
+      p_condition: condition,
+      p_resolution: resolution ?? null,
+      p_charge_amount: chargeAmount ?? null,
+    }
+  );
+
+  if (error) {
+    throw normalizeLoanError(
+      error,
+      'Unable to process the book return.'
+    );
+  }
+
+  return data;
+}
