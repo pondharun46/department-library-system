@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { createAuditLog } from '@/services/auditLogs';
 import type {
   Book,
   BookCopy,
@@ -309,6 +310,13 @@ export async function issueBook(
     );
   }
 
+  await createAuditLog({
+    action: 'issue_book',
+    entity_type: 'loan',
+    entity_id: (data as { id?: string })?.id ?? null,
+    details: { member_id: memberId, book_copy_id: bookCopyId, due_date: dueDate },
+  });
+
   return data;
 }
 
@@ -334,6 +342,13 @@ export async function renewBook(
     );
   }
 
+  await createAuditLog({
+    action: 'renew_book',
+    entity_type: 'loan',
+    entity_id: loanId,
+    details: { new_due_date: newDueDate },
+  });
+
   return data;
 }
 
@@ -353,6 +368,13 @@ export async function returnBook(
       'Unable to return the book.'
     );
   }
+
+  await createAuditLog({
+    action: 'return_book',
+    entity_type: 'loan',
+    entity_id: loanId,
+    details: { condition: 'good' },
+  });
 
   return true;
 }
@@ -423,6 +445,13 @@ export async function returnBookWithCondition(
       'Unable to process the book return.'
     );
   }
+
+  await createAuditLog({
+    action: 'return_book_with_condition',
+    entity_type: 'loan',
+    entity_id: loanId,
+    details: { condition, resolution, charge_amount: chargeAmount },
+  });
 
   return data;
 }

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { createAuditLog } from '@/services/auditLogs';
 import type {
   Member,
   MemberWriteInput,
@@ -385,6 +386,13 @@ export async function createMemberRecord(
     );
   }
 
+  await createAuditLog({
+    action: 'create_member',
+    entity_type: 'member',
+    entity_id: (data as { id: string }).id,
+    details: { profile_id: profileId, ...input },
+  });
+
   return data;
 }
 
@@ -406,6 +414,13 @@ export async function updateMemberRecord(
     );
   }
 
+  await createAuditLog({
+    action: 'update_member',
+    entity_type: 'member',
+    entity_id: memberId,
+    details: input,
+  });
+
   return data;
 }
 
@@ -426,6 +441,13 @@ export async function updateProfileRecord(
       'Unable to update the profile.',
     );
   }
+
+  await createAuditLog({
+    action: 'update_profile',
+    entity_type: 'profile',
+    entity_id: profileId,
+    details: input,
+  });
 
   return data;
 }
@@ -522,6 +544,13 @@ export async function setMemberActiveStatus(
     );
   }
 
+  await createAuditLog({
+    action: isActive ? 'activate_member' : 'deactivate_member',
+    entity_type: 'profile',
+    entity_id: profileId,
+    details: { is_active: isActive },
+  });
+
   return result as ManageMemberStatusResult;
 }
 
@@ -610,6 +639,13 @@ export async function reissueMemberInvitation(
     );
   }
 
+  await createAuditLog({
+    action: 'reissue_invitation',
+    entity_type: 'profile',
+    entity_id: profileId,
+    details: { verification_type: verificationType },
+  });
+
   return result as ReissueInvitationResult;
 }
 
@@ -694,6 +730,18 @@ export async function provisionMember(
       'The member account was not created successfully or its invitation link was not generated.',
     );
   }
+
+  await createAuditLog({
+    action: 'provision_member',
+    entity_type: 'profile',
+    entity_id: result.user.id,
+    details: {
+      email: input.email,
+      role: input.role,
+      member_id: result.membership?.id ?? null,
+      member_code: result.membership?.memberCode ?? null,
+    },
+  });
 
   return result as ProvisionMemberResult;
 }

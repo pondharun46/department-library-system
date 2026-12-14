@@ -36,7 +36,8 @@ export type ViewId =
   | 'notifications'
   | 'reports'
   | 'lab-manual'
-  | 'settings';
+  | 'settings'
+  | 'audit-logs';
 
 export interface NavItem {
   id: ViewId;

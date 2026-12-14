@@ -1,22 +1,74 @@
 import { useEffect, useState } from 'react';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { getAuditLogs, type AuditLog } from '@/services/auditLogs';
-import { ClipboardList, AlertCircle } from 'lucide-react';
+import {
+  ClipboardList,
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
+
+const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
+type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
+
+interface AuditLogFilterValues {
+  action: string;
+  entity_type: string;
+  user_id: string;
+}
+
+const emptyFilters: AuditLogFilterValues = {
+  action: '',
+  entity_type: '',
+  user_id: '',
+};
 
 export function AuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(50);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [draftFilters, setDraftFilters] =
+    useState<AuditLogFilterValues>(emptyFilters);
+  const [appliedFilters, setAppliedFilters] =
+    useState<AuditLogFilterValues>(emptyFilters);
 
-  async function loadAuditLogs() {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const hasActiveFilters =
+    Boolean(appliedFilters.action.trim()) ||
+    Boolean(appliedFilters.entity_type.trim()) ||
+    Boolean(appliedFilters.user_id.trim());
+
+  async function loadAuditLogs(
+    filters: AuditLogFilterValues,
+    nextPage: number,
+    nextPageSize: PageSize,
+  ) {
     try {
       setLoading(true);
       setError(null);
 
-      const data = await getAuditLogs();
-      setLogs(data);
+      const result = await getAuditLogs(
+        {
+          action: filters.action.trim() || null,
+          entity_type: filters.entity_type.trim() || null,
+          user_id: filters.user_id.trim() || null,
+        },
+        nextPage,
+        nextPageSize,
+      );
+
+      setLogs(result.logs);
+      setTotal(result.total);
+      setPage(result.page);
+      setPageSize(result.pageSize as PageSize);
     } catch (err) {
       setError(
         err instanceof Error
@@ -29,8 +81,33 @@ export function AuditLogsPage() {
   }
 
   useEffect(() => {
-    loadAuditLogs();
+    void loadAuditLogs(emptyFilters, 1, 50);
   }, []);
+
+  function handleApplyFilters(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAppliedFilters(draftFilters);
+    void loadAuditLogs(draftFilters, 1, pageSize);
+  }
+
+  function handleClearFilters() {
+    setDraftFilters(emptyFilters);
+    setAppliedFilters(emptyFilters);
+    void loadAuditLogs(emptyFilters, 1, pageSize);
+  }
+
+  function handlePageChange(nextPage: number) {
+    const boundedPage = Math.min(Math.max(1, nextPage), totalPages);
+
+    if (boundedPage !== page) {
+      void loadAuditLogs(appliedFilters, boundedPage, pageSize);
+    }
+  }
+
+  function handlePageSizeChange(nextPageSize: PageSize) {
+    setPageSize(nextPageSize);
+    void loadAuditLogs(appliedFilters, 1, nextPageSize);
+  }
 
   return (
     <div className="space-y-6">
@@ -45,7 +122,82 @@ export function AuditLogsPage() {
       </div>
 
       <Card>
-        <CardHeader title={`Audit Logs${logs.length > 0 ? ` (${logs.length})` : ''}`} />
+        <CardBody className="border-b border-gray-100">
+          <p className="mb-3 text-sm font-medium text-gray-700">
+            Filter audit logs
+          </p>
+
+          <form
+            className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto_auto]"
+            onSubmit={handleApplyFilters}
+          >
+            <input
+              className="input"
+              value={draftFilters.action}
+              onChange={(event) =>
+                setDraftFilters((current) => ({
+                  ...current,
+                  action: event.target.value,
+                }))
+              }
+              placeholder="Action (e.g. create_book)"
+              aria-label="Filter by action"
+            />
+
+            <input
+              className="input"
+              value={draftFilters.entity_type}
+              onChange={(event) =>
+                setDraftFilters((current) => ({
+                  ...current,
+                  entity_type: event.target.value,
+                }))
+              }
+              placeholder="Entity type (e.g. book)"
+              aria-label="Filter by entity type"
+            />
+
+            <input
+              className="input"
+              value={draftFilters.user_id}
+              onChange={(event) =>
+                setDraftFilters((current) => ({
+                  ...current,
+                  user_id: event.target.value,
+                }))
+              }
+              placeholder="User ID"
+              aria-label="Filter by user ID"
+            />
+
+            <Button type="submit" loading={loading} aria-label="Apply filters">
+              <Search className="h-4 w-4" />
+              Apply
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleClearFilters}
+              disabled={loading || !hasActiveFilters}
+              aria-label="Clear filters"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Clear
+            </Button>
+          </form>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title={`Audit Logs${total > 0 ? ` (${total})` : ''}`}
+          subtitle={
+            total > 0
+              ? `Page ${page} of ${totalPages} · showing ${logs.length} of ${total} results`
+              : undefined
+          }
+        />
 
         <CardBody>
           {loading ? (
@@ -60,8 +212,12 @@ export function AuditLogsPage() {
           ) : logs.length === 0 ? (
             <EmptyState
               icon={ClipboardList}
-              title="No audit logs"
-              description="There are currently no audit activities to display."
+              title={hasActiveFilters ? 'No matching audit logs' : 'No audit logs'}
+              description={
+                hasActiveFilters
+                  ? 'No audit activities match the current filters. Try clearing them.'
+                  : 'There are currently no audit activities to display.'
+              }
             />
           ) : (
             <div className="overflow-x-auto">
@@ -108,6 +264,66 @@ export function AuditLogsPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {!loading && !error && total > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+              <p className="text-sm text-gray-500">
+                Showing {(page - 1) * pageSize + 1}–
+                {Math.min(page * pageSize, total)} of {total} results
+              </p>
+
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 text-sm text-gray-600">
+                  Rows per page
+
+                  <select
+                    className="input w-auto"
+                    value={pageSize}
+                    onChange={(event) =>
+                      handlePageSizeChange(
+                        Number(event.target.value) as PageSize,
+                      )
+                    }
+                    aria-label="Rows per page"
+                  >
+                    {PAGE_SIZE_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handlePageChange(page - 1)}
+                  disabled={loading || page <= 1}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </Button>
+
+                <span className="text-sm text-gray-600">
+                  Page {page} of {totalPages}
+                </span>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handlePageChange(page + 1)}
+                  disabled={loading || page >= totalPages}
+                  aria-label="Next page"
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
           )}
         </CardBody>

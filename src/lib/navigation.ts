@@ -10,6 +10,7 @@ import {
   Clock3,
   Bell,
   Settings,
+  ClipboardList,
 } from 'lucide-react';
 
 import type { NavItem, ViewId } from '@/types';
@@ -79,6 +80,11 @@ export const navItems: NavItem[] = [
     id: 'settings',
     label: 'Settings',
     icon: Settings,
+  },
+  {
+    id: 'audit-logs',
+    label: 'Audit Logs',
+    icon: ClipboardList,
   },
 ];
 
