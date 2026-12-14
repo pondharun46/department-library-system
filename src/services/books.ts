@@ -831,9 +831,14 @@ export async function createCategory(
   return data as Category;
 }
 
-export async function createBook(
+/**
+ * Inserts one book (plus its author links) without writing an audit entry.
+ * The book row is rolled back if author linking fails, keeping the write
+ * atomic. Callers decide which audit action to record.
+ */
+async function insertBookWithAuthors(
   input: BookWriteInput,
-): Promise<BookWithDetails> {
+): Promise<{ bookId: string; bookCode: string; title: string }> {
   const bookCode =
     input.book_code?.trim() ||
     (await getNextBookCode());
@@ -871,11 +876,20 @@ export async function createBook(
     throw err;
   }
 
+  return { bookId, bookCode: fields.book_code, title: fields.title };
+}
+
+export async function createBook(
+  input: BookWriteInput,
+): Promise<BookWithDetails> {
+  const { bookId, bookCode, title } =
+    await insertBookWithAuthors(input);
+
   await createAuditLog({
     action: 'create_book',
     entity_type: 'book',
     entity_id: bookId,
-    details: { book_code: fields.book_code, title: fields.title },
+    details: { book_code: bookCode, title },
   });
 
   return getBookById(bookId);
@@ -1298,4 +1312,415 @@ export function isCirculationLocked(
   return CIRCULATION_LOCKED.includes(
     status,
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* BULK BOOK IMPORT                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * CSV columns understood by the bulk importer. The template download and
+ * the parser share this list so they can never drift apart. Only `title`
+ * is required; every other column may be left blank.
+ */
+export const BOOK_IMPORT_HEADERS = [
+  'title',
+  'isbn',
+  'subtitle',
+  'publisher',
+  'publication_year',
+  'edition',
+  'language',
+  'pages',
+  'book_type',
+  'category',
+  'authors',
+  'shelf_location',
+  'cover_url',
+  'description',
+] as const;
+
+export type BookImportHeader =
+  (typeof BOOK_IMPORT_HEADERS)[number];
+
+/** Hard cap applied before preview so a huge file cannot lock the UI. */
+export const MAX_BOOK_IMPORT_ROWS = 500;
+
+/** Raw cell values for one CSV row, keyed by import header. */
+export type BookImportRowInput = Partial<
+  Record<BookImportHeader, string>
+>;
+
+export interface BookImportContext {
+  categories: Category[];
+  authors: Author[];
+  existingIsbns: Array<string | null>;
+}
+
+export interface BookImportPreviewRow {
+  rowNumber: number;
+  title: string;
+  isbn: string | null;
+  bookType: BookType;
+  categoryName: string | null;
+  categoryIsNew: boolean;
+  authorNames: string[];
+  newAuthorNames: string[];
+  errors: string[];
+}
+
+export interface BookImportRowResult {
+  rowNumber: number;
+  title: string;
+  bookId?: string;
+  bookCode?: string;
+  error?: string;
+}
+
+export interface BulkBookImportResult {
+  totalRows: number;
+  createdCount: number;
+  failureCount: number;
+  results: BookImportRowResult[];
+}
+
+const bookImportBookTypeKeys: Record<string, BookType> = {
+  textbook: 'Textbook',
+  reference: 'Reference',
+  research: 'Research',
+  fiction: 'Fiction',
+  'non-fiction': 'Non-Fiction',
+  nonfiction: 'Non-Fiction',
+  journal: 'Journal',
+  magazine: 'Magazine',
+  newspaper: 'Newspaper',
+  'competitive exam': 'Competitive Exam',
+  general: 'General',
+};
+
+function normalizeImportKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function normalizeImportIsbn(value: string): string {
+  return value.replace(/[\s-]/g, '').toUpperCase();
+}
+
+function parseOptionalImportInteger(
+  value: string | undefined,
+  label: string,
+  errors: string[],
+): number | null {
+  const raw = value?.trim() ?? '';
+
+  if (!raw) {
+    return null;
+  }
+
+  if (!/^\d+$/.test(raw)) {
+    errors.push(`${label} must be a whole number.`);
+    return null;
+  }
+
+  return Number(raw);
+}
+
+/**
+ * Validates parsed CSV rows against the same rules the service and
+ * database enforce, plus file/catalog duplicate checks. Collects every
+ * problem instead of throwing so the preview can show them all at once.
+ * Unknown author/category names are reported (never errors) so the caller
+ * can auto-create them at import time.
+ */
+export function validateBookImportRows(
+  rows: BookImportRowInput[],
+  context: BookImportContext,
+): BookImportPreviewRow[] {
+  const categoryByName = new Map(
+    context.categories.map((category) => [
+      normalizeImportKey(category.name),
+      category,
+    ]),
+  );
+
+  const authorByName = new Map(
+    context.authors.map((author) => [
+      normalizeImportKey(author.name),
+      author,
+    ]),
+  );
+
+  const catalogIsbns = new Set(
+    context.existingIsbns
+      .filter((isbn): isbn is string => Boolean(isbn))
+      .map(normalizeImportIsbn),
+  );
+
+  const fileIsbns = new Set<string>();
+
+  return rows.map((row, index) => {
+    const errors: string[] = [];
+
+    const title = row.title?.trim() ?? '';
+
+    if (!title) {
+      errors.push('Title is required.');
+    }
+
+    const isbnRaw = row.isbn?.trim() ?? '';
+    const isbn = isbnRaw ? isbnRaw : null;
+
+    if (isbnRaw) {
+      if (!isValidIsbn(isbnRaw)) {
+        errors.push('ISBN must be a valid ISBN-10 or ISBN-13.');
+      }
+
+      const normalizedIsbn = normalizeImportIsbn(isbnRaw);
+
+      if (fileIsbns.has(normalizedIsbn)) {
+        errors.push('Duplicate ISBN in this CSV.');
+      } else if (catalogIsbns.has(normalizedIsbn)) {
+        errors.push('A book with this ISBN already exists in the catalog.');
+      }
+
+      fileIsbns.add(normalizedIsbn);
+    }
+
+    const publicationYear = parseOptionalImportInteger(
+      row.publication_year,
+      'Publication year',
+      errors,
+    );
+
+    if (
+      publicationYear != null &&
+      (publicationYear < 1000 || publicationYear > 3000)
+    ) {
+      errors.push('Publication year must be between 1000 and 3000.');
+    }
+
+    const pages = parseOptionalImportInteger(
+      row.pages,
+      'Pages',
+      errors,
+    );
+
+    if (pages != null && pages <= 0) {
+      errors.push('Pages must be greater than zero.');
+    }
+
+    const bookTypeRaw = row.book_type?.trim() ?? '';
+    let bookType: BookType = 'General';
+
+    if (bookTypeRaw) {
+      const matchedType =
+        bookImportBookTypeKeys[normalizeImportKey(bookTypeRaw)];
+
+      if (matchedType) {
+        bookType = matchedType;
+      } else {
+        errors.push(
+          `Unknown book type "${bookTypeRaw}". Use one of: ${BOOK_TYPES.join(', ')}.`,
+        );
+      }
+    }
+
+    const categoryNameRaw = row.category?.trim() ?? '';
+    const categoryName = categoryNameRaw || null;
+    const categoryIsNew = Boolean(
+      categoryName &&
+        !categoryByName.has(normalizeImportKey(categoryName)),
+    );
+
+    const authorNames = (row.authors ?? '')
+      .split(';')
+      .map((name) => name.trim())
+      .filter(Boolean);
+
+    const newAuthorNames = authorNames.filter(
+      (name) =>
+        !authorByName.has(normalizeImportKey(name)),
+    );
+
+    return {
+      rowNumber: index + 2,
+      title,
+      isbn,
+      bookType,
+      categoryName,
+      categoryIsNew,
+      authorNames,
+      newAuthorNames,
+      errors,
+    };
+  });
+}
+
+async function resolveImportCategoryId(
+  categoryName: string | null,
+  cache: Map<string, string | null>,
+): Promise<string | null> {
+  if (!categoryName) {
+    return null;
+  }
+
+  const key = normalizeImportKey(categoryName);
+
+  if (cache.has(key)) {
+    return cache.get(key) ?? null;
+  }
+
+  const category = await createCategory(categoryName);
+  cache.set(key, category.id);
+
+  return category.id;
+}
+
+async function resolveImportAuthorIds(
+  authorNames: string[],
+  cache: Map<string, string>,
+): Promise<string[]> {
+  const authorIds: string[] = [];
+
+  for (const name of authorNames) {
+    const key = normalizeImportKey(name);
+    let authorId = cache.get(key);
+
+    if (!authorId) {
+      const author = await createAuthor(name);
+      authorId = author.id;
+      cache.set(key, authorId);
+    }
+
+    if (!authorIds.includes(authorId)) {
+      authorIds.push(authorId);
+    }
+  }
+
+  return authorIds;
+}
+
+/**
+ * Inserts previously validated rows one by one. Each book stays atomic
+ * (rolled back if author linking fails) and failures are reported per row
+ * instead of aborting the batch. Writes a single `bulk_import_books`
+ * audit summary — individual `create_book` entries are suppressed during
+ * the batch. Copies are intentionally not created here; use the existing
+ * copy flows afterwards.
+ */
+export async function importBooks(
+  rows: BookImportRowInput[],
+  context: BookImportContext,
+): Promise<BulkBookImportResult> {
+  const previewRows = validateBookImportRows(rows, context);
+
+  const blockedRow = previewRows.find(
+    (row) => row.errors.length > 0,
+  );
+
+  if (blockedRow) {
+    throw new CatalogError(
+      `Row ${blockedRow.rowNumber} is invalid (${blockedRow.errors[0]}). Fix the CSV and try again.`,
+    );
+  }
+
+  const categoryCache = new Map<string, string | null>(
+    context.categories.map((category) => [
+      normalizeImportKey(category.name),
+      category.id,
+    ]),
+  );
+
+  const authorCache = new Map<string, string>(
+    context.authors.map((author) => [
+      normalizeImportKey(author.name),
+      author.id,
+    ]),
+  );
+
+  const results: BookImportRowResult[] = [];
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    const preview = previewRows[index];
+
+    try {
+      const categoryId = await resolveImportCategoryId(
+        preview.categoryName,
+        categoryCache,
+      );
+
+      const authorIds = await resolveImportAuthorIds(
+        preview.authorNames,
+        authorCache,
+      );
+
+      const { bookId, bookCode } =
+        await insertBookWithAuthors({
+          title: preview.title,
+          isbn: preview.isbn,
+          subtitle: blankToNull(row.subtitle),
+          description: blankToNull(row.description),
+          publisher: blankToNull(row.publisher),
+          publication_year: parseOptionalImportInteger(
+            row.publication_year,
+            'Publication year',
+            [],
+          ),
+          edition: blankToNull(row.edition),
+          language: row.language?.trim() || 'English',
+          pages: parseOptionalImportInteger(row.pages, 'Pages', []),
+          book_type: preview.bookType,
+          category_id: categoryId,
+          shelf_location: blankToNull(row.shelf_location),
+          cover_url: blankToNull(row.cover_url),
+          authorIds,
+        });
+
+      results.push({
+        rowNumber: preview.rowNumber,
+        title: preview.title,
+        bookId,
+        bookCode,
+      });
+    } catch (cause) {
+      results.push({
+        rowNumber: preview.rowNumber,
+        title: preview.title,
+        error:
+          cause instanceof Error
+            ? cause.message
+            : 'Unable to import this book.',
+      });
+    }
+  }
+
+  const createdCount = results.filter(
+    (result) => result.bookId,
+  ).length;
+
+  const failureCount = results.length - createdCount;
+
+  if (createdCount > 0) {
+    await createAuditLog({
+      action: 'bulk_import_books',
+      entity_type: 'book',
+      entity_id: null,
+      details: {
+        total_rows: results.length,
+        created_count: createdCount,
+        failure_count: failureCount,
+        book_codes: results
+          .map((result) => result.bookCode)
+          .filter(Boolean),
+      },
+    });
+  }
+
+  return {
+    totalRows: results.length,
+    createdCount,
+    failureCount,
+    results,
+  };
 }
