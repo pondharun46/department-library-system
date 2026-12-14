@@ -3,7 +3,14 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { getAuditLogs, type AuditLog } from '@/services/auditLogs';
+import {
+  createAuditLog,
+  getAllAuditLogs,
+  getAuditLogs,
+  MAX_AUDIT_LOG_EXPORT_ROWS,
+  type AuditLog,
+} from '@/services/auditLogs';
+import { downloadCsv } from '@/lib/csv';
 import {
   ClipboardList,
   AlertCircle,
@@ -11,6 +18,7 @@ import {
   ChevronRight,
   RotateCcw,
   Search,
+  Download,
 } from 'lucide-react';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
@@ -39,6 +47,8 @@ export function AuditLogsPage() {
     useState<AuditLogFilterValues>(emptyFilters);
   const [appliedFilters, setAppliedFilters] =
     useState<AuditLogFilterValues>(emptyFilters);
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const hasActiveFilters =
@@ -104,6 +114,68 @@ export function AuditLogsPage() {
     }
   }
 
+  async function handleExportAuditLogs() {
+    if (exporting || total === 0) {
+      return;
+    }
+
+    setExporting(true);
+    setNotice(null);
+
+    try {
+      const allLogs = await getAllAuditLogs({
+        action: appliedFilters.action.trim() || null,
+        entity_type: appliedFilters.entity_type.trim() || null,
+        user_id: appliedFilters.user_id.trim() || null,
+      });
+
+      const filename = downloadCsv(
+        'audit-logs',
+        ['Date & Time', 'Action', 'Entity Type', 'Entity ID', 'User ID', 'Details'],
+        allLogs.map((log) => [
+          log.created_at,
+          log.action,
+          log.entity_type,
+          log.entity_id,
+          log.user_id,
+          log.details ? JSON.stringify(log.details) : '',
+        ]),
+      );
+
+      const truncated = allLogs.length >= MAX_AUDIT_LOG_EXPORT_ROWS;
+
+      setNotice(
+        `Exported ${allLogs.length} audit log${
+          allLogs.length === 1 ? '' : 's'
+        } to CSV (${filename}).${
+          truncated
+            ? ` Export limited to the first ${MAX_AUDIT_LOG_EXPORT_ROWS.toLocaleString()} matching rows.`
+            : ''
+        }`,
+      );
+
+      void createAuditLog({
+        action: 'export_csv',
+        entity_type: 'audit_log',
+        entity_id: null,
+        details: {
+          filename,
+          row_count: allLogs.length,
+          truncated,
+          filters: { ...appliedFilters },
+        },
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to export audit logs.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function handlePageSizeChange(nextPageSize: PageSize) {
     setPageSize(nextPageSize);
     void loadAuditLogs(appliedFilters, 1, nextPageSize);
@@ -120,6 +192,12 @@ export function AuditLogsPage() {
           View and monitor important activities performed in the library system.
         </p>
       </div>
+
+      {notice && (
+        <div className="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-700">
+          {notice}
+        </div>
+      )}
 
       <Card>
         <CardBody className="border-b border-gray-100">
@@ -196,6 +274,19 @@ export function AuditLogsPage() {
             total > 0
               ? `Page ${page} of ${totalPages} · showing ${logs.length} of ${total} results`
               : undefined
+          }
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void handleExportAuditLogs()}
+              disabled={loading || exporting || total === 0}
+              loading={exporting}
+            >
+              <Download className="h-4 w-4" />
+              Export CSV
+            </Button>
           }
         />
 

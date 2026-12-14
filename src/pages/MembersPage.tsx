@@ -17,6 +17,7 @@ import {
   UserX,
   UserCheck,
   Upload,
+  Download,
   FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
@@ -31,7 +32,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
-import { parseCsvLines } from '@/lib/csv';
+import { downloadCsv, parseCsvLines } from '@/lib/csv';
 import { getRoleLabel } from '@/lib/permissions';
 import {
   getMembers,
@@ -46,6 +47,7 @@ import {
   BulkImportBatchError,
   type ProvisionMemberInput,
 } from '@/services/members';
+import { createAuditLog } from '@/services/auditLogs';
 import type {
   ProfileWithMember,
   MemberWriteInput,
@@ -347,6 +349,73 @@ export function MembersPage() {
     setNotice(message);
   };
 
+  function handleExportMembers() {
+    if (profiles.length === 0) {
+      return;
+    }
+
+    const filename = downloadCsv(
+      'members',
+      [
+        'Full Name',
+        'Email',
+        'Role',
+        'Department',
+        'Register Number',
+        'Employee ID',
+        'Year',
+        'Section',
+        'Phone',
+        'Account Status',
+        'Member Code',
+        'Membership Type',
+        'Membership Status',
+        'Max Books',
+        'Membership Date',
+        'Expiry Date',
+      ],
+      profiles.map((p) => [
+        p.full_name,
+        p.email,
+        getRoleLabel(p.role),
+        p.department,
+        p.register_number,
+        p.employee_id,
+        p.year,
+        p.section,
+        p.phone,
+        p.is_active ? 'Active' : 'Inactive',
+        p.member?.member_code,
+        p.member?.membership_type,
+        p.member
+          ? p.member.is_active
+            ? 'Active'
+            : 'Inactive'
+          : 'Not a member',
+        p.member?.max_books,
+        p.member?.membership_date,
+        p.member?.expiry_date,
+      ]),
+    );
+
+    showSuccess(
+      `Exported ${profiles.length} row${
+        profiles.length === 1 ? '' : 's'
+      } to CSV (${filename}).`,
+    );
+
+    void createAuditLog({
+      action: 'export_csv',
+      entity_type: 'member',
+      entity_id: null,
+      details: {
+        filename,
+        row_count: profiles.length,
+        filters: { ...filters },
+      },
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -466,6 +535,16 @@ export function MembersPage() {
           } found`}
           action={
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleExportMembers}
+                disabled={loading || profiles.length === 0}
+              >
+                <Download className="h-4 w-4" />
+                Export CSV
+              </Button>
+
               {canCreateMembers && (
                 <>
                   <Button

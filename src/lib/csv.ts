@@ -110,3 +110,37 @@ export function downloadTextFile(
     URL.revokeObjectURL(url);
   }
 }
+
+/**
+ * Downloads `rows` as a CSV file named `<baseName>-YYYY-MM-DD.csv`.
+ *
+ * Export-oriented wrapper around buildCsv/downloadTextFile: adds a UTF-8
+ * BOM so spreadsheet apps open non-ASCII text correctly, and neutralizes
+ * leading spreadsheet formula characters (=, +, -, @) so exported values
+ * cannot execute as formulas when the file is opened. Returns the
+ * filename used so callers can record it (e.g. in an audit log entry).
+ */
+export function downloadCsv(
+  baseName: string,
+  headers: string[],
+  rows: Array<Array<string | number | null | undefined>>,
+): string {
+  const guardedRows = rows.map((row) =>
+    row.map((cell) => {
+      const value = cell == null ? '' : String(cell);
+
+      return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    }),
+  );
+
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    '0',
+  )}-${String(now.getDate()).padStart(2, '0')}`;
+  const filename = `${baseName}-${date}.csv`;
+
+  downloadTextFile(filename, `\uFEFF${buildCsv(headers, guardedRows)}`);
+
+  return filename;
+}
