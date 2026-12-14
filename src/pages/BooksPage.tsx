@@ -2,18 +2,22 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from 'react';
 
 import {
   BookOpen,
+  Download,
   Eye,
   Pencil,
   Plus,
   RefreshCw,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -30,6 +34,12 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
 
 import {
+  buildCsv,
+  downloadTextFile,
+  parseCsvLines,
+} from '@/lib/csv';
+
+import {
   bookAvailabilityLabel,
   bookAvailabilityTone,
   copyStatusTone,
@@ -44,6 +54,7 @@ import {
 } from '@/lib/permissions';
 
 import {
+  BOOK_IMPORT_HEADERS,
   BOOK_TYPES,
   COPY_CONDITIONS,
   COPY_STATUSES,
@@ -59,8 +70,16 @@ import {
   getAuthors,
   getBooks,
   getCategories,
+  importBooks,
+  MAX_BOOK_IMPORT_ROWS,
   updateBook,
   updateBookCopy,
+  validateBookImportRows,
+  type BookImportContext,
+  type BookImportHeader,
+  type BookImportPreviewRow,
+  type BookImportRowInput,
+  type BulkBookImportResult,
 } from '@/services/books';
 
 import {
@@ -124,6 +143,9 @@ export function BooksPage() {
 
   const [batchCopyBook, setBatchCopyBook] =
     useState<BookWithDetails | null>(null);
+
+  const [showBulkImport, setShowBulkImport] =
+    useState(false);
 
   const canManage = Boolean(
     profile && canManageBooks(profile.role),
@@ -307,13 +329,24 @@ const books = useMemo(() => {
         </div>
 
         {canManage && (
-          <Button
-            type="button"
-            onClick={() => setEditingBook('new')}
-          >
-            <Plus className="h-4 w-4" />
-            Add book
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowBulkImport(true)}
+            >
+              <Upload className="h-4 w-4" />
+              Import books
+            </Button>
+
+            <Button
+              type="button"
+              onClick={() => setEditingBook('new')}
+            >
+              <Plus className="h-4 w-4" />
+              Add book
+            </Button>
+          </div>
         )}
       </div>
 
@@ -703,6 +736,27 @@ const books = useMemo(() => {
           )}
         </CardBody>
       </Card>
+
+      {/* BULK BOOK IMPORT */}
+      {showBulkImport && (
+        <BulkBookImporter
+          authors={authors}
+          categories={categories}
+          existingIsbns={allBooks.map((book) => book.isbn)}
+          onClose={() => setShowBulkImport(false)}
+          onImported={async (result) => {
+            setShowBulkImport(false);
+
+            showSuccess(
+              result.createdCount === 1
+                ? '1 book imported to the catalog.'
+                : `${result.createdCount} books imported to the catalog.${result.failureCount > 0 ? ` ${result.failureCount} row(s) failed — see the import result.` : ''}`,
+            );
+
+            await loadCatalog();
+          }}
+        />
+      )}
 
       {/* BOOK EDITOR */}
       {editingBook && (
@@ -2580,6 +2634,475 @@ function BatchCopyEditor({
         </div>
 
       </form>
+    </Modal>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* BULK BOOK IMPORT                                                           */
+/* -------------------------------------------------------------------------- */
+
+const BOOK_IMPORT_MAX_FILE_BYTES = 2 * 1024 * 1024;
+
+function parseBookImportCsv(
+  csvText: string,
+): BookImportRowInput[] {
+  const lines = parseCsvLines(csvText);
+
+  if (lines.length === 0) {
+    return [];
+  }
+
+  const headers = lines[0].map((header) => header.trim());
+
+  const normalizedHeaders = headers.map(
+    (header) => header.toLowerCase(),
+  );
+
+  const titleIndex = normalizedHeaders.indexOf('title');
+
+  if (titleIndex === -1) {
+    throw new Error('Missing required CSV column: title');
+  }
+
+  const headerIndexes = new Map<BookImportHeader, number>();
+
+  for (const header of BOOK_IMPORT_HEADERS) {
+    const index = normalizedHeaders.indexOf(header);
+
+    if (index !== -1) {
+      headerIndexes.set(header, index);
+    }
+  }
+
+  return lines
+    .slice(1)
+    .filter((columns) =>
+      columns.some((value) => value.trim() !== ''),
+    )
+    .map((columns) => {
+      const row: BookImportRowInput = {};
+
+      for (const [header, index] of headerIndexes) {
+        row[header] = columns[index]?.trim() ?? '';
+      }
+
+      return row;
+    });
+}
+
+function downloadBookImportTemplate(): void {
+  const exampleRow: Record<BookImportHeader, string> = {
+    title: 'Introduction to Algorithms',
+    isbn: '9780262033848',
+    subtitle: '',
+    publisher: 'MIT Press',
+    publication_year: '2009',
+    edition: '3rd',
+    language: 'English',
+    pages: '1312',
+    book_type: 'Textbook',
+    category: 'Computer Science',
+    authors: 'Thomas H. Cormen; Charles E. Leiserson',
+    shelf_location: 'QA76',
+    cover_url: '',
+    description: '',
+  };
+
+  const headers = [...BOOK_IMPORT_HEADERS];
+
+  const content = buildCsv(headers, [
+    headers.map((header) => exampleRow[header]),
+  ]);
+
+  downloadTextFile('book-import-template.csv', content);
+}
+
+function BulkBookImporter({
+  authors,
+  categories,
+  existingIsbns,
+  onClose,
+  onImported,
+}: {
+  authors: Author[];
+  categories: Category[];
+  existingIsbns: Array<string | null>;
+  onClose: () => void;
+  onImported: (
+    result: BulkBookImportResult,
+  ) => Promise<void>;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [rows, setRows] =
+    useState<BookImportRowInput[]>([]);
+  const [previewRows, setPreviewRows] =
+    useState<BookImportPreviewRow[]>([]);
+  const [fileName, setFileName] = useState('');
+  const [formError, setFormError] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [result, setResult] =
+    useState<BulkBookImportResult | null>(null);
+
+  const invalidCount = previewRows.filter(
+    (row) => row.errors.length > 0,
+  ).length;
+
+  const newCategoryCount = previewRows.filter(
+    (row) => row.categoryIsNew,
+  ).length;
+
+  const newAuthorCount = new Set(
+    previewRows.flatMap((row) => row.newAuthorNames),
+  ).size;
+
+  const importContext: BookImportContext = {
+    categories,
+    authors,
+    existingIsbns,
+  };
+
+  async function handleFileChange(
+    event: ChangeEvent<HTMLInputElement>,
+  ): Promise<void> {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+
+    setFormError('');
+    setResult(null);
+
+    if (!file) {
+      return;
+    }
+
+    if (!/\.csv$/i.test(file.name)) {
+      setFormError(
+        'Please upload a CSV file. Excel import is not supported.',
+      );
+      return;
+    }
+
+    if (file.size > BOOK_IMPORT_MAX_FILE_BYTES) {
+      setFormError(
+        'The CSV file is too large. Please keep it under 2 MB.',
+      );
+      return;
+    }
+
+    try {
+      const text = await file.text();
+
+      const parsedRows = parseBookImportCsv(text);
+
+      if (parsedRows.length === 0) {
+        setRows([]);
+        setPreviewRows([]);
+        setFileName('');
+        setFormError(
+          'The CSV file does not contain any book rows.',
+        );
+        return;
+      }
+
+      if (parsedRows.length > MAX_BOOK_IMPORT_ROWS) {
+        setRows([]);
+        setPreviewRows([]);
+        setFileName('');
+        setFormError(
+          `The CSV contains ${parsedRows.length} rows. Please import at most ${MAX_BOOK_IMPORT_ROWS} books at a time.`,
+        );
+        return;
+      }
+
+      setRows(parsedRows);
+      setPreviewRows(
+        validateBookImportRows(parsedRows, importContext),
+      );
+      setFileName(file.name);
+    } catch (cause) {
+      setRows([]);
+      setPreviewRows([]);
+      setFileName('');
+      setFormError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to read the CSV file.',
+      );
+    }
+  }
+
+  async function handleImport(): Promise<void> {
+    if (rows.length === 0 || invalidCount > 0) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Import ${rows.length} ${rows.length === 1 ? 'book' : 'books'} to the catalog?`,
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setImporting(true);
+    setFormError('');
+
+    try {
+      const importResult = await importBooks(
+        rows,
+        importContext,
+      );
+
+      setResult(importResult);
+    } catch (cause) {
+      setFormError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to import books.',
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  if (result) {
+    return (
+      <Modal
+        title="Bulk book import"
+        onClose={importing ? () => undefined : onClose}
+      >
+        <div className="space-y-5 p-5">
+          <Feedback
+            tone={result.failureCount > 0 ? 'error' : 'success'}
+            message={`${result.createdCount} of ${result.totalRows} books imported.${result.failureCount > 0 ? ` ${result.failureCount} row(s) failed.` : ''}`}
+            onDismiss={() => undefined}
+          />
+
+          {result.failureCount > 0 && (
+            <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="px-4 py-2">Row</th>
+                    <th className="px-4 py-2">Title</th>
+                    <th className="px-4 py-2">Result</th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-gray-100">
+                  {result.results
+                    .filter((rowResult) => rowResult.error)
+                    .map((rowResult) => (
+                      <tr key={rowResult.rowNumber}>
+                        <td className="px-4 py-2 text-gray-500">
+                          {rowResult.rowNumber}
+                        </td>
+
+                        <td className="px-4 py-2 text-gray-700">
+                          {rowResult.title || '—'}
+                        </td>
+
+                        <td className="px-4 py-2 text-red-600">
+                          {rowResult.error}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <p className="text-sm text-gray-500">
+            Imported titles have no physical copies yet. Add copies from
+            each book&apos;s details to make them available for circulation.
+          </p>
+
+          <div className="flex justify-end gap-3">
+            <Button
+              type="button"
+              onClick={() => void onImported(result)}
+            >
+              Done
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title="Bulk book import"
+      onClose={importing ? () => undefined : onClose}
+    >
+      <div className="space-y-5 p-5">
+        <p className="text-sm text-gray-500">
+          Download the template, fill in one row per title, then upload
+          it here. Only the <span className="font-medium">title</span>{' '}
+          column is required. Multiple authors in one cell should be
+          separated with semicolons. New authors and categories found in
+          the file are created automatically. Book IDs are generated
+          automatically, and copies can be added afterwards from each
+          book&apos;s details.
+        </p>
+
+        {formError && (
+          <Feedback
+            tone="error"
+            message={formError}
+            onDismiss={() => setFormError('')}
+          />
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={downloadBookImportTemplate}
+          >
+            <Download className="h-4 w-4" />
+            Download CSV template
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload className="h-4 w-4" />
+            {fileName ? 'Choose a different file' : 'Choose CSV file'}
+          </Button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            aria-label="Upload book import CSV"
+            onChange={(event) =>
+              void handleFileChange(event)
+            }
+          />
+        </div>
+
+        {fileName && previewRows.length > 0 && (
+          <>
+            <p className="text-sm text-gray-700">
+              <span className="font-medium">{fileName}</span> —{' '}
+              {previewRows.length}{' '}
+              {previewRows.length === 1 ? 'row' : 'rows'}
+              {invalidCount > 0
+                ? ` · ${invalidCount} invalid`
+                : ' · all rows valid'}
+              {newCategoryCount > 0
+                ? ` · ${newCategoryCount} new ${newCategoryCount === 1 ? 'category' : 'categories'}`
+                : ''}
+              {newAuthorCount > 0
+                ? ` · ${newAuthorCount} new ${newAuthorCount === 1 ? 'author' : 'authors'}`
+                : ''}
+            </p>
+
+            <div className="max-h-96 overflow-auto rounded-lg border border-gray-200">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="px-4 py-2">Row</th>
+                    <th className="px-4 py-2">Title</th>
+                    <th className="px-4 py-2">ISBN</th>
+                    <th className="px-4 py-2">Category</th>
+                    <th className="px-4 py-2">Authors</th>
+                    <th className="px-4 py-2">Status</th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-gray-100">
+                  {previewRows.map((row) => (
+                    <tr key={row.rowNumber}>
+                      <td className="px-4 py-2 text-gray-500">
+                        {row.rowNumber}
+                      </td>
+
+                      <td className="px-4 py-2 font-medium text-primary-900">
+                        {row.title || '—'}
+                      </td>
+
+                      <td className="px-4 py-2 text-gray-600">
+                        {row.isbn ?? '—'}
+                      </td>
+
+                      <td className="px-4 py-2 text-gray-600">
+                        {row.categoryName ?? 'Uncategorized'}
+                        {row.categoryIsNew && (
+                          <Badge tone="warning" className="ml-2">
+                            New
+                          </Badge>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2 text-gray-600">
+                        {row.authorNames.length > 0
+                          ? row.authorNames.join('; ')
+                          : '—'}
+                        {row.newAuthorNames.length > 0 && (
+                          <Badge tone="warning" className="ml-2">
+                            {row.newAuthorNames.length} new
+                          </Badge>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2">
+                        {row.errors.length > 0 ? (
+                          <ul className="list-disc pl-4 text-red-600">
+                            {row.errors.map((message) => (
+                              <li key={message}>{message}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <Badge tone="success">Ready</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {invalidCount > 0 && (
+              <p className="text-sm text-red-600">
+                Fix all invalid rows and upload the corrected CSV. No
+                books will be imported while validation errors exist.
+              </p>
+            )}
+          </>
+        )}
+
+        <div className="flex justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={importing}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            type="button"
+            loading={importing}
+            disabled={
+              importing ||
+              rows.length === 0 ||
+              invalidCount > 0
+            }
+            onClick={() => void handleImport()}
+          >
+            Import {rows.length > 0 ? `${rows.length} ` : ''}
+            {rows.length === 1 ? 'book' : 'books'}
+          </Button>
+        </div>
+      </div>
     </Modal>
   );
 }

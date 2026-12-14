@@ -31,6 +31,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
+import { parseCsvLines } from '@/lib/csv';
 import { getRoleLabel } from '@/lib/permissions';
 import {
   getMembers,
@@ -2659,72 +2660,6 @@ function parseStudentCsv(
         errors,
       };
     });
-}
-
-function parseCsvLines(
-  csvText: string,
-): string[][] {
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentValue = '';
-  let insideQuotes = false;
-
-  const text = csvText.replace(/^\uFEFF/, '');
-
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    const nextCharacter = text[index + 1];
-
-    if (character === '"') {
-      if (insideQuotes && nextCharacter === '"') {
-        currentValue += '"';
-        index += 1;
-      } else {
-        insideQuotes = !insideQuotes;
-      }
-
-      continue;
-    }
-
-    if (character === ',' && !insideQuotes) {
-      currentRow.push(currentValue);
-      currentValue = '';
-      continue;
-    }
-
-    if (
-      (character === '\n' ||
-        character === '\r') &&
-      !insideQuotes
-    ) {
-      if (
-        character === '\r' &&
-        nextCharacter === '\n'
-      ) {
-        index += 1;
-      }
-
-      currentRow.push(currentValue);
-      currentValue = '';
-
-      rows.push(currentRow);
-      currentRow = [];
-
-      continue;
-    }
-
-    currentValue += character;
-  }
-
-  if (
-    currentValue.length > 0 ||
-    currentRow.length > 0
-  ) {
-    currentRow.push(currentValue);
-    rows.push(currentRow);
-  }
-
-  return rows;
 }
 
 function ProfileEditor({
