@@ -13,6 +13,7 @@ interface SidebarProps {
   navItems: NavItem[];
   role?: RoleId;
   className?: string;
+  unreadNotificationCount?: number;
 }
 
 export function Sidebar({
@@ -21,6 +22,7 @@ export function Sidebar({
   navItems,
   role,
   className,
+  unreadNotificationCount = 0,
 }: SidebarProps) {
   const visibleNavItems = role
     ? navItems.filter((item) =>
@@ -89,6 +91,18 @@ export function Sidebar({
                   />
 
                   <span>{item.label}</span>
+
+                  {item.id === 'notifications' &&
+                    unreadNotificationCount > 0 && (
+                      <span
+                        className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error-600 px-1 text-[11px] font-semibold text-white"
+                        aria-label={`${unreadNotificationCount} unread notifications`}
+                      >
+                        {unreadNotificationCount > 99
+                          ? '99+'
+                          : unreadNotificationCount}
+                      </span>
+                    )}
                 </button>
               </li>
             );
