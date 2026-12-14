@@ -1,25 +1,73 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 
-import { AuditLogsPage } from '@/pages/AuditLogsPage';
-import { FinesPage } from '@/pages/FinesPage';
-import { LabManualPage } from '@/pages/LabManualPage';
+// Eager imports: login and auth landing pages plus the app shell render on
+// first paint (or in time-sensitive token flows), so they stay in the entry
+// chunk.
 import { LoginPage } from '@/pages/LoginPage';
 import { PasswordSetupPage } from '@/pages/PasswordSetupPage';
 import { InvitationAcceptancePage } from '@/pages/InvitationAcceptancePage';
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
-import { StudentDashboardPage } from '@/pages/StudentDashboardPage';
 import { StudentLoginPage } from '@/pages/StudentLoginPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { BooksPage } from '@/pages/BooksPage';
-import { MembersPage } from '@/pages/MembersPage';
-import { NotificationsPage } from '@/pages/NotificationsPage';
-import { IssueReturnPage } from '@/pages/IssueReturnPage';
-import { ReservationsPage } from '@/pages/ReservationsPage';
-import { ReportsPage } from '@/pages/ReportsPage';
-import { OverdueBooksPage } from '@/pages/OverdueBooksPage';
-import { MyLoansPage } from '@/pages/MyLoansPage';
-import { LibrarySettingsPage } from '@/pages/PlaceholderPage';
+
+// Lazy imports: authenticated views are only reachable after sign-in, so
+// each gets its own chunk loaded on first navigation. Pages use named
+// exports, hence the `.then` default mapping. Page-only services follow
+// their page into its chunk automatically.
+const AuditLogsPage = lazy(() =>
+  import('@/pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })),
+);
+const BooksPage = lazy(() =>
+  import('@/pages/BooksPage').then((m) => ({ default: m.BooksPage })),
+);
+const DashboardPage = lazy(() =>
+  import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const FinesPage = lazy(() =>
+  import('@/pages/FinesPage').then((m) => ({ default: m.FinesPage })),
+);
+const IssueReturnPage = lazy(() =>
+  import('@/pages/IssueReturnPage').then((m) => ({
+    default: m.IssueReturnPage,
+  })),
+);
+const LabManualPage = lazy(() =>
+  import('@/pages/LabManualPage').then((m) => ({ default: m.LabManualPage })),
+);
+const MembersPage = lazy(() =>
+  import('@/pages/MembersPage').then((m) => ({ default: m.MembersPage })),
+);
+const MyLoansPage = lazy(() =>
+  import('@/pages/MyLoansPage').then((m) => ({ default: m.MyLoansPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('@/pages/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  })),
+);
+const OverdueBooksPage = lazy(() =>
+  import('@/pages/OverdueBooksPage').then((m) => ({
+    default: m.OverdueBooksPage,
+  })),
+);
+const LibrarySettingsPage = lazy(() =>
+  import('@/pages/PlaceholderPage').then((m) => ({
+    default: m.LibrarySettingsPage,
+  })),
+);
+const ReportsPage = lazy(() =>
+  import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
+const ReservationsPage = lazy(() =>
+  import('@/pages/ReservationsPage').then((m) => ({
+    default: m.ReservationsPage,
+  })),
+);
+const StudentDashboardPage = lazy(() =>
+  import('@/pages/StudentDashboardPage').then((m) => ({
+    default: m.StudentDashboardPage,
+  })),
+);
 
 import { AppLayout } from '@/layouts/AppLayout';
 import { Spinner } from '@/components/ui/Spinner';
@@ -425,7 +473,15 @@ export default function App() {
           profile.role,
         )}
       >
-        {renderStudentView()}
+        <Suspense
+          fallback={
+            <div className="flex justify-center py-16">
+              <Spinner label="Loading…" />
+            </div>
+          }
+        >
+          {renderStudentView()}
+        </Suspense>
       </AppLayout>
     );
   }
@@ -453,7 +509,15 @@ export default function App() {
         profile.role,
       )}
     >
-      {renderManagementView()}
+      <Suspense
+        fallback={
+          <div className="flex justify-center py-16">
+            <Spinner label="Loading…" />
+          </div>
+        }
+      >
+        {renderManagementView()}
+      </Suspense>
     </AppLayout>
   );
 }
