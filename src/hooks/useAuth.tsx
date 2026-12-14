@@ -2,16 +2,17 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useCallback,
   type ReactNode,
 } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import {
   signInWithEmail,
   signOut,
-  fetchProfile,
+  validateActiveAccount,
   AuthError,
 } from '@/services/auth';
 import type { Profile, RoleId } from '@/types';
@@ -48,37 +49,43 @@ export function AuthProvider({
   const [error, setError] =
     useState<string | null>(null);
 
+  const loadedUserIdRef = useRef<string | null>(null);
+  const profileRef = useRef<Profile | null>(null);
+  const currentSessionUserIdRef = useRef<string | null>(null);
+  const inFlightUserIdRef = useRef<string | null>(null);
+  const authGenerationRef = useRef(0);
+  const signingInRef = useRef(false);
+  const mountedRef = useRef(true);
+  const pendingTimersRef = useRef<Set<number>>(new Set());
+
+  const clearPendingTimers = useCallback(() => {
+    for (const timerId of pendingTimersRef.current) {
+      window.clearTimeout(timerId);
+    }
+    pendingTimersRef.current.clear();
+  }, []);
+
   const clearError = useCallback(
     () => setError(null),
     [],
   );
 
+  /*
+   * Retrieve and validate the active profile without mutating React state.
+   * Callers verify generation and session ownership before applying results.
+   */
   const loadProfile = useCallback(
     async (
       userId: string,
     ): Promise<Profile | null> => {
       try {
-        const p = await fetchProfile(userId);
-
-        if (!p) {
-          setProfile(null);
-          return null;
-        }
-
-        if (!p.is_active) {
-          setProfile(null);
-          return null;
-        }
-
-        setProfile(p);
-        return p;
+        return await validateActiveAccount(userId);
       } catch (err) {
         console.error(
           '[auth] Failed to load profile:',
           err,
         );
 
-        setProfile(null);
         return null;
       }
     },
@@ -86,82 +93,100 @@ export function AuthProvider({
   );
 
   /*
-   * Initialize authentication state.
+   * Synchronize authentication state from Supabase Auth events.
    *
-   * An existing Supabase session is not automatically
-   * considered a valid application login.
-   *
-   * The profile must still exist and be active.
+   * INITIAL_SESSION handles initial session restoration so mount does not
+   * trigger duplicate concurrent profile fetches alongside getSession().
+   * All async Supabase calls are deferred out of the synchronous callback
+   * via setTimeout(..., 0) per Supabase Auth guidance.
    */
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
 
-    const initializeAuth = async () => {
+    const processAuthSession = async (
+      targetSession: Session,
+      event: AuthChangeEvent,
+      generation: number,
+    ) => {
+      const userId = targetSession.user.id;
+
       try {
-        const {
-          data: { session: existingSession },
-          error: sessionError,
-        } = await supabase.auth.getSession();
+        const loadedProfile = await loadProfile(userId);
 
-        if (!mounted) return;
-
-        if (sessionError) {
-          console.error(
-            '[auth] Session initialization failed:',
-            sessionError,
-          );
-
-          setSession(null);
-          setProfile(null);
+        if (
+          !mountedRef.current ||
+          authGenerationRef.current !== generation ||
+          currentSessionUserIdRef.current !== userId
+        ) {
           return;
         }
 
-        if (!existingSession?.user) {
+        if (!loadedProfile) {
+          loadedUserIdRef.current = null;
+          profileRef.current = null;
+          currentSessionUserIdRef.current = null;
+          inFlightUserIdRef.current = null;
           setSession(null);
           setProfile(null);
+
+          if (event === 'SIGNED_IN') {
+            setError(
+              'Your account is inactive or unavailable. Please contact an administrator.',
+            );
+          }
+
+          try {
+            await supabase.auth.signOut();
+          } catch (signOutErr) {
+            console.error(
+              '[auth] Failed to sign out invalid session:',
+              signOutErr,
+            );
+          }
+
           return;
         }
 
-        const existingProfile =
-          await loadProfile(
-            existingSession.user.id,
-          );
-
-        if (!mounted) return;
-
-        if (!existingProfile) {
-          await supabase.auth.signOut();
-
-          if (!mounted) return;
-
-          setSession(null);
-          setProfile(null);
-          return;
-        }
-
-        setSession(existingSession);
+        loadedUserIdRef.current = userId;
+        profileRef.current = loadedProfile;
+        inFlightUserIdRef.current = null;
+        setSession(targetSession);
+        setProfile(loadedProfile);
       } catch (err) {
         console.error(
-          '[auth] Authentication initialization error:',
+          '[auth] Unexpected auth state processing error:',
           err,
         );
 
-        if (!mounted) return;
+        if (
+          !mountedRef.current ||
+          authGenerationRef.current !== generation ||
+          currentSessionUserIdRef.current !== userId
+        ) {
+          return;
+        }
 
-        setSession(null);
+        loadedUserIdRef.current = null;
+        profileRef.current = null;
+        inFlightUserIdRef.current = null;
         setProfile(null);
       } finally {
-        if (mounted) {
+        if (
+          mountedRef.current &&
+          authGenerationRef.current === generation
+        ) {
+          if (inFlightUserIdRef.current === userId) {
+            inFlightUserIdRef.current = null;
+          }
           setLoading(false);
         }
       }
     };
 
-    void initializeAuth();
-
     /*
      * Listen for authentication changes:
      *
+     * - INITIAL_SESSION
      * - SIGNED_IN
      * - SIGNED_OUT
      * - TOKEN_REFRESHED
@@ -172,60 +197,83 @@ export function AuthProvider({
       data: subscription,
     } = supabase.auth.onAuthStateChange(
       (event, newSession) => {
-        if (!mounted) return;
+        if (!mountedRef.current) return;
+
+        /*
+         * Let signIn() own atomic login + membership validation so
+         * intermediate SIGNED_IN/SIGNED_OUT events do not race with it.
+         */
+        if (signingInRef.current) {
+          return;
+        }
 
         if (!newSession?.user) {
+          authGenerationRef.current += 1;
+          clearPendingTimers();
+          loadedUserIdRef.current = null;
+          profileRef.current = null;
+          currentSessionUserIdRef.current = null;
+          inFlightUserIdRef.current = null;
           setSession(null);
           setProfile(null);
           setLoading(false);
           return;
         }
 
-        /*
-         * Do not perform complicated Supabase requests
-         * directly inside the synchronous auth callback.
-         */
+        const userId = newSession.user.id;
+        const alreadyFetchingSameUser =
+          inFlightUserIdRef.current === userId &&
+          currentSessionUserIdRef.current === userId;
+
+        if (alreadyFetchingSameUser) {
+          setSession(newSession);
+          return;
+        }
+
+        const generation = ++authGenerationRef.current;
+        clearPendingTimers();
+        loadedUserIdRef.current = null;
+        profileRef.current = null;
+        currentSessionUserIdRef.current = userId;
+        inFlightUserIdRef.current = userId;
+        setProfile(null);
+        setLoading(true);
         setSession(newSession);
 
-        void (async () => {
-          const loadedProfile =
-            await loadProfile(
-              newSession.user.id,
-            );
-
-          if (!mounted) return;
-
-          if (!loadedProfile) {
-            await supabase.auth.signOut();
-
-            if (!mounted) return;
-
-            setSession(null);
-            setProfile(null);
-
-            if (event === 'SIGNED_IN') {
-              setError(
-                'Your account is inactive or unavailable. Please contact an administrator.',
-              );
-            }
+        // Defer Supabase queries out of the synchronous Auth callback.
+        const timerId = window.setTimeout(() => {
+          pendingTimersRef.current.delete(timerId);
+          if (
+            !mountedRef.current ||
+            authGenerationRef.current !== generation
+          ) {
+            return;
           }
+          void processAuthSession(newSession, event, generation);
+        }, 0);
 
-          setLoading(false);
-        })();
+        pendingTimersRef.current.add(timerId);
       },
     );
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
+      authGenerationRef.current += 1;
+      clearPendingTimers();
+      inFlightUserIdRef.current = null;
       subscription.subscription.unsubscribe();
     };
-  }, [loadProfile]);
+  }, [clearPendingTimers, loadProfile]);
 
   const signIn = useCallback(
     async (
       email: string,
       password: string,
     ) => {
+      const generation = ++authGenerationRef.current;
+      clearPendingTimers();
+      signingInRef.current = true;
+      inFlightUserIdRef.current = null;
       setError(null);
       setLoading(true);
 
@@ -246,12 +294,24 @@ export function AuthProvider({
           password,
         );
 
-        setProfile(p);
+        if (
+          !mountedRef.current ||
+          authGenerationRef.current !== generation
+        ) {
+          return;
+        }
 
         const {
           data: { session: newSession },
           error: sessionError,
         } = await supabase.auth.getSession();
+
+        if (
+          !mountedRef.current ||
+          authGenerationRef.current !== generation
+        ) {
+          return;
+        }
 
         if (sessionError) {
           throw new AuthError(
@@ -260,12 +320,16 @@ export function AuthProvider({
           );
         }
 
-        if (!newSession?.user) {
+        if (!newSession?.user || newSession.user.id !== p.id) {
           throw new AuthError(
             'Login succeeded but no active session was created.',
           );
         }
 
+        loadedUserIdRef.current = p.id;
+        profileRef.current = p;
+        currentSessionUserIdRef.current = p.id;
+        setProfile(p);
         setSession(newSession);
       } catch (err) {
         const message =
@@ -273,9 +337,17 @@ export function AuthProvider({
             ? err.message
             : 'An unexpected error occurred during sign in.';
 
-        setError(message);
-        setProfile(null);
-        setSession(null);
+        if (
+          mountedRef.current &&
+          authGenerationRef.current === generation
+        ) {
+          setError(message);
+          loadedUserIdRef.current = null;
+          profileRef.current = null;
+          currentSessionUserIdRef.current = null;
+          setProfile(null);
+          setSession(null);
+        }
 
         /*
          * signInWithEmail already signs out when the
@@ -283,14 +355,26 @@ export function AuthProvider({
          */
         throw err;
       } finally {
-        setLoading(false);
+        signingInRef.current = false;
+        if (
+          mountedRef.current &&
+          authGenerationRef.current === generation
+        ) {
+          setLoading(false);
+        }
       }
     },
-    [],
+    [clearPendingTimers],
   );
 
   const logout = useCallback(
     async () => {
+      authGenerationRef.current += 1;
+      clearPendingTimers();
+      loadedUserIdRef.current = null;
+      profileRef.current = null;
+      currentSessionUserIdRef.current = null;
+      inFlightUserIdRef.current = null;
       setError(null);
 
       try {
@@ -303,11 +387,16 @@ export function AuthProvider({
 
         setError(message);
       } finally {
+        loadedUserIdRef.current = null;
+        profileRef.current = null;
+        currentSessionUserIdRef.current = null;
+        inFlightUserIdRef.current = null;
         setProfile(null);
         setSession(null);
+        setLoading(false);
       }
     },
-    [],
+    [clearPendingTimers],
   );
 
   const value: AuthContextValue = {
@@ -327,6 +416,9 @@ export function AuthProvider({
   );
 }
 
+// These hooks are intentionally exported beside AuthProvider so consumers
+// can share the same context without duplicating authentication state.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
 
@@ -339,6 +431,7 @@ export function useAuth(): AuthContextValue {
   return context;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useRole(): RoleId | null {
   const { profile } = useAuth();
 

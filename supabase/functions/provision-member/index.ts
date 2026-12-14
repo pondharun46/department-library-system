@@ -1,8 +1,10 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 
 import { withSupabase } from "@supabase/server";
+import { buildInvitationLandingLink, getInvitationRedirectTo } from "../_shared/invitation-link.ts";
 
-type Role = "student" | "faculty" | "staff" | "hod" | "librarian";
+type MemberRole = "student" | "faculty" | "staff" | "hod" | "librarian";
+type Role = MemberRole | "admin";
 
 interface ProvisionMemberInput {
   fullName: string;
@@ -15,8 +17,14 @@ interface ProvisionMemberInput {
   employeeId?: string;
 }
 
-function errorResponse(message: string, status = 400) {
-  return Response.json({ error: message }, { status });
+function errorResponse(message: string, status = 400, cleanupWarning?: string) {
+  return Response.json(
+    {
+      error: cleanupWarning ? `${message} ${cleanupWarning}` : message,
+      ...(cleanupWarning ? { partialState: true, cleanupWarning } : {}),
+    },
+    { status },
+  );
 }
 
 export default {
@@ -30,6 +38,51 @@ export default {
     if (!callerId) {
       return errorResponse("Authentication required.", 401);
     }
+
+    let createdUserId: string | null = null;
+
+    const cleanupCreatedAccount = async (): Promise<string[]> => {
+      if (!createdUserId) return [];
+      const failedSteps: string[] = [];
+
+      try {
+        const { error } = await ctx.supabaseAdmin.from("members").delete().eq("profile_id", createdUserId);
+        if (error) throw error;
+      } catch (cleanupError) {
+        console.error("Provisioning member cleanup failed:", cleanupError);
+        failedSteps.push("membership cleanup");
+      }
+
+      try {
+        const { error } = await ctx.supabaseAdmin.from("profiles").delete().eq("id", createdUserId);
+        if (error) throw error;
+      } catch (cleanupError) {
+        console.error("Provisioning profile cleanup failed:", cleanupError);
+        failedSteps.push("profile cleanup");
+      }
+
+      try {
+        const { error } = await ctx.supabaseAdmin.auth.admin.deleteUser(createdUserId);
+        if (error) throw error;
+      } catch (cleanupError) {
+        console.error("Provisioning Auth cleanup failed:", cleanupError);
+        failedSteps.push("Auth account cleanup");
+      }
+
+      return failedSteps;
+    };
+
+    const rollbackFailure = async (message: string, status: number) => {
+      const failedSteps = await cleanupCreatedAccount();
+      if (failedSteps.length > 0) {
+        return errorResponse(
+          message,
+          500,
+          `Partial account state may remain; cleanup failed for: ${failedSteps.join(", ")}. Review the member before retrying.`,
+        );
+      }
+      return errorResponse(message, status);
+    };
 
     try {
       // Verify that the caller is the active Administrator.
@@ -118,7 +171,7 @@ export default {
         );
       }
 
-      const allowedRoles: Role[] = [
+      const allowedRoles: MemberRole[] = [
         "student",
         "faculty",
         "staff",
@@ -126,7 +179,7 @@ export default {
         "librarian",
       ];
 
-      if (!allowedRoles.includes(role as Role)) {
+      if (!allowedRoles.includes(role as MemberRole)) {
         return errorResponse("Invalid member role.");
       }
 
@@ -135,7 +188,7 @@ export default {
       }
 
       let memberCode: string;
-      let membershipType: Role;
+      let membershipType: MemberRole;
       let maxBooks: number;
 
       if (role === "student") {
@@ -194,12 +247,17 @@ export default {
       }
 
       // Check duplicate email in profiles.
-      const { data: existingEmailProfile } =
+      const { data: existingEmailProfile, error: emailLookupError } =
         await ctx.supabaseAdmin
           .from("profiles")
           .select("id")
           .eq("email", email)
           .maybeSingle();
+
+      if (emailLookupError) {
+        console.error("Existing email lookup failed:", emailLookupError);
+        return errorResponse("Unable to verify whether the email address is already in use.", 500);
+      }
 
       if (existingEmailProfile) {
         return errorResponse(
@@ -210,13 +268,18 @@ export default {
 
       // Check duplicate student register number.
       if (role === "student") {
-        const { data: existingRegister } =
+        const { data: existingRegister, error: registerLookupError } =
           await ctx.supabaseAdmin
             .from("profiles")
             .select("id")
             .eq("register_number", registerNumber)
             .eq("role", "student")
             .maybeSingle();
+
+        if (registerLookupError) {
+          console.error("Existing register-number lookup failed:", registerLookupError);
+          return errorResponse("Unable to verify whether the register number is already in use.", 500);
+        }
 
         if (existingRegister) {
           return errorResponse(
@@ -226,12 +289,17 @@ export default {
         }
       } else {
         // Check duplicate employee ID.
-        const { data: existingEmployee } =
+        const { data: existingEmployee, error: employeeLookupError } =
           await ctx.supabaseAdmin
             .from("profiles")
             .select("id")
             .eq("employee_id", employeeId)
             .maybeSingle();
+
+        if (employeeLookupError) {
+          console.error("Existing employee-ID lookup failed:", employeeLookupError);
+          return errorResponse("Unable to verify whether the Employee ID is already in use.", 500);
+        }
 
         if (existingEmployee) {
           return errorResponse(
@@ -242,12 +310,17 @@ export default {
       }
 
       // Check duplicate library Member ID.
-      const { data: existingMember } =
+      const { data: existingMember, error: memberLookupError } =
         await ctx.supabaseAdmin
           .from("members")
           .select("id")
           .eq("member_code", memberCode)
           .maybeSingle();
+
+      if (memberLookupError) {
+        console.error("Existing member-code lookup failed:", memberLookupError);
+        return errorResponse("Unable to verify whether the member code is already in use.", 500);
+      }
 
       if (existingMember) {
         return errorResponse(
@@ -256,94 +329,117 @@ export default {
         );
       }
 
-      // Required initial passwords.
-      const initialPassword =
-        role === "student" ? "123" : "321";
-
-      // Create the Supabase Auth account.
-      const { data: authData, error: authError } =
-        await ctx.supabaseAdmin.auth.admin.createUser({
-          email,
-          password: initialPassword,
-          email_confirm: true,
-          user_metadata: {
-            full_name: fullName,
-          },
-        });
-
-      if (authError || !authData.user) {
-        console.error(
-          "Auth user creation failed:",
-          authError
-        );
-
+      // Supabase generates a one-time invitation link but does not send email.
+      // The active Administrator receives the link in this authenticated response
+      // and must share it privately with the intended member. If APP_BASE_URL is
+      // absent, Supabase Auth uses the project's configured Site URL.
+      let invitationRedirectTo: string | undefined;
+      try {
+        invitationRedirectTo = getInvitationRedirectTo();
+      } catch (configurationError) {
+        console.error("Invitation redirect configuration is invalid:", configurationError);
         return errorResponse(
-          authError?.message ??
-            "Unable to create the user account.",
-          400
+          "The invitation redirect URL is not configured correctly. Ask the system administrator to check the Supabase Auth Site URL.",
+          503,
         );
       }
 
-      const userId = authData.user.id;
-
-      // Create the profile.
-      //
-      // IMPORTANT:
-      // provisioned_by_admin_id records which Administrator
-      // created this account.
-      //
-      // provisioned_at records when the account was provisioned.
-      const { error: profileError } =
-        await ctx.supabaseAdmin
-          .from("profiles")
-          .insert({
-            id: userId,
-            email,
+      const {
+        data: invitationData,
+        error: invitationError,
+      } = await ctx.supabaseAdmin.auth.admin.generateLink({
+        type: "invite",
+        email,
+        options: {
+          data: {
             full_name: fullName,
-            role,
-            department,
+          },
+          ...(invitationRedirectTo
+            ? { redirectTo: invitationRedirectTo }
+            : {}),
+        },
+      });
 
-            register_number:
-              role === "student"
-                ? registerNumber
-                : null,
+      if (
+        invitationError ||
+        !invitationData.user ||
+        !invitationData.properties?.hashed_token
+      ) {
+        if (invitationData.user?.id) {
+          createdUserId = invitationData.user.id;
+          return await rollbackFailure(
+            "Unable to prepare the account invitation. Check the email address and try again.",
+            502,
+          );
+        }
 
-            employee_id:
-              role === "student"
-                ? null
-                : employeeId,
+        console.error("Auth invitation link generation failed:", invitationError);
+        return errorResponse(
+          "Unable to prepare the account invitation. Check the email address and try again.",
+          502,
+        );
+      }
 
-            year:
-              role === "student"
-                ? year
-                : null,
+      const userId = invitationData.user.id;
+      createdUserId = userId;
+      let invitationLink: string;
+      try {
+        invitationLink = buildInvitationLandingLink(
+          invitationRedirectTo ?? invitationData.properties.redirect_to,
+          invitationData.properties.hashed_token,
+        );
+      } catch (linkError) {
+        console.error("Unable to build the invitation landing link:", linkError);
+        return await rollbackFailure(
+          "Unable to prepare a safe invitation link. Check the Supabase Auth Site URL.",
+          503,
+        );
+      }
 
-            section:
-              role === "student"
-                ? section
-                : null,
+      // Store the onboarding gate in server-controlled app_metadata, not in
+      // user-editable user_metadata. The link is not returned until this is done.
+      const { data: updatedAuthData, error: onboardingFlagError } =
+        await ctx.supabaseAdmin.auth.admin.updateUserById(
+          userId,
+          {
+            app_metadata: {
+              ...(invitationData.user.app_metadata ?? {}),
+              needs_password_setup: true,
+            },
+          },
+        );
 
-            is_active: true,
+      if (onboardingFlagError || !updatedAuthData.user) {
+        console.error("Unable to set invitation onboarding state:", onboardingFlagError);
+        return await rollbackFailure(
+          "Unable to prepare the invited account. Please try again.",
+          500,
+        );
+      }
 
-            // Administrator provenance.
-            provisioned_by_admin_id: callerId,
-            provisioned_at: new Date().toISOString(),
-          });
+      // Create the profile before the invitation link is returned to the Admin.
+      const { error: profileError } = await ctx.supabaseAdmin
+        .from("profiles")
+        .insert({
+          id: userId,
+          email,
+          full_name: fullName,
+          role,
+          department,
+          register_number: role === "student" ? registerNumber : null,
+          employee_id: role === "student" ? null : employeeId,
+          year: role === "student" ? year : null,
+          section: role === "student" ? section : null,
+          is_active: true,
+          provisioned_by_admin_id: callerId,
+          provisioned_at: new Date().toISOString(),
+        });
 
       if (profileError) {
-        console.error(
-          "Profile creation failed:",
-          profileError
-        );
-
-        // Roll back the Auth account if profile creation fails.
-        await ctx.supabaseAdmin.auth.admin.deleteUser(
-          userId
-        );
-
-        return errorResponse(
+        console.error("Profile creation failed:", profileError);
+        return await rollbackFailure(
           "Unable to create the user profile.",
-          400
+          400,
         );
       }
 
@@ -356,47 +452,28 @@ export default {
             member_code: memberCode,
             membership_type: membershipType,
             max_books: maxBooks,
-            membership_date: new Date()
-              .toISOString()
-              .slice(0, 10),
             expiry_date: null,
             is_active: true,
           })
           .select()
           .single();
 
-      if (memberError) {
-        console.error(
-          "Membership creation failed:",
-          memberError
-        );
-
-        // Roll back profile and Auth account.
-        await ctx.supabaseAdmin
-          .from("profiles")
-          .delete()
-          .eq("id", userId);
-
-        await ctx.supabaseAdmin.auth.admin.deleteUser(
-          userId
-        );
-
-        return errorResponse(
+      if (memberError || !memberData) {
+        console.error("Membership creation failed:", memberError);
+        return await rollbackFailure(
           "Unable to create the library membership.",
-          400
+          400,
         );
       }
 
       return Response.json(
         {
           success: true,
-
           user: {
             id: userId,
             email,
             role,
           },
-
           membership: {
             id: memberData.id,
             memberCode,
@@ -404,10 +481,9 @@ export default {
             maxBooks,
             isActive: true,
           },
-
-          initialPassword,
+          invitationLink,
         },
-        { status: 201 }
+        { status: 201 },
       );
     } catch (error) {
       console.error(
@@ -415,10 +491,14 @@ export default {
         error
       );
 
-      return errorResponse(
-        "An unexpected error occurred while creating the member.",
-        500
-      );
+      if (createdUserId) {
+        return await rollbackFailure(
+          "An unexpected error occurred while creating the member.",
+          500,
+        );
+      }
+
+      return errorResponse("An unexpected error occurred while creating the member.", 500);
     }
   }),
 };

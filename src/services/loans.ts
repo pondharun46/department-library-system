@@ -132,13 +132,29 @@ function normalizeLoanError(error: unknown, fallback: string): Error {
 );
 }
 
-function localCalendarDate(): string {
+export function localCalendarDate(): string {
   const today = new Date();
 
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
     2,
     '0'
   )}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+/** Difference in calendar days, independent of local UTC offset and DST. */
+export function calendarDaysBetween(
+  fromDate: string,
+  toDate: string,
+): number {
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  if (!datePattern.test(fromDate) || !datePattern.test(toDate)) return 0;
+
+  const toUtcDay = (value: string) => {
+    const [year, month, day] = value.split('-').map(Number);
+    return Date.UTC(year, month - 1, day) / 86_400_000;
+  };
+
+  return toUtcDay(toDate) - toUtcDay(fromDate);
 }
 
 function validateDueDate(dueDate: string): void {
@@ -290,6 +306,31 @@ export async function issueBook(
     throw normalizeLoanError(
       error,
       'Unable to issue the book.'
+    );
+  }
+
+  return data;
+}
+
+export async function renewBook(
+  loanId: string,
+  newDueDate: string
+) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDueDate)) {
+    throw new Error('Choose a valid new due date.');
+  }
+
+  const { data, error } = await supabase.rpc(
+    'renew_book',
+    {
+      p_loan_id: loanId,
+      p_new_due_date: newDueDate,
+    }
+  );
+
+  if (error) {
+    throw new Error(
+      error.message || 'Failed to renew book'
     );
   }
 

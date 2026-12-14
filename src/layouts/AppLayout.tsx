@@ -35,7 +35,6 @@ export function AppLayout({
   navItems,
   profile,
   roleLabel,
-  roleDescription: _roleDescription,
   children,
 }: AppLayoutProps) {
   const [

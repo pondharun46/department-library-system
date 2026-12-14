@@ -191,24 +191,8 @@ export function StudentLoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 text-center">
-            <p className="text-sm text-gray-500">
-              Don't have a student account?
-            </p>
-
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = '/student-register';
-              }}
-              className="mt-1 text-sm font-medium text-primary-700 hover:text-primary-900"
-            >
-              Create Student Account
-            </button>
-          </div>
-
           <p className="mt-6 text-center text-xs text-gray-400">
-            Library membership is assigned separately by the librarian.
+            Student accounts and library memberships are created by the Administrator. Contact the library to receive your invitation link.
           </p>
         </div>
       </div>

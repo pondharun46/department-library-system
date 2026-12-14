@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { FinesPage } from '@/pages/FinesPage';
 import { LabManualPage } from '@/pages/LabManualPage';
 import { LoginPage } from '@/pages/LoginPage';
+import { PasswordSetupPage } from '@/pages/PasswordSetupPage';
+import { InvitationAcceptancePage } from '@/pages/InvitationAcceptancePage';
 import { StudentDashboardPage } from '@/pages/StudentDashboardPage';
+import { StudentLoginPage } from '@/pages/StudentLoginPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { BooksPage } from '@/pages/BooksPage';
 import { MembersPage } from '@/pages/MembersPage';
@@ -12,7 +15,7 @@ import { IssueReturnPage } from '@/pages/IssueReturnPage';
 import { ReservationsPage } from '@/pages/ReservationsPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { OverdueBooksPage } from '@/pages/OverdueBooksPage';
-import { PlaceholderPage } from '@/pages/PlaceholderPage';
+import { LibrarySettingsPage } from '@/pages/PlaceholderPage';
 
 import { AppLayout } from '@/layouts/AppLayout';
 import { Spinner } from '@/components/ui/Spinner';
@@ -28,6 +31,51 @@ import {
 
 import type { ViewId } from '@/types';
 
+type InvitationVerificationType = 'invite' | 'recovery';
+
+interface InvitationRouteState {
+  isInvitationRoute: boolean;
+  tokenHash: string;
+  verificationType: InvitationVerificationType | null;
+}
+
+function parseInvitationRouteFromHash(hash: string): InvitationRouteState {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  const queryIndex = raw.indexOf('?');
+  const route = queryIndex >= 0 ? raw.slice(0, queryIndex) : raw;
+
+  if (route !== 'accept-invitation') {
+    return { isInvitationRoute: false, tokenHash: '', verificationType: null };
+  }
+
+  const query = queryIndex >= 0 ? raw.slice(queryIndex + 1) : '';
+  const params = new URLSearchParams(query);
+  const keys = [...params.keys()];
+  const tokenHashes = params.getAll('token_hash');
+  const verificationTypes = params.getAll('type');
+  const hasOnlyExpectedParameters = keys.every(
+    (key) => key === 'token_hash' || key === 'type',
+  );
+  const rawType = verificationTypes[0];
+  const verificationType: InvitationVerificationType | null =
+    verificationTypes.length === 0 || rawType === 'invite'
+      ? 'invite'
+      : rawType === 'recovery'
+        ? 'recovery'
+        : null;
+
+  const validParameters =
+    hasOnlyExpectedParameters &&
+    tokenHashes.length === 1 &&
+    verificationTypes.length <= 1;
+
+  return {
+    isInvitationRoute: true,
+    tokenHash: validParameters ? (tokenHashes[0]?.trim() ?? '') : '',
+    verificationType: validParameters ? verificationType : null,
+  };
+}
+
 export default function App() {
   const {
     session,
@@ -41,6 +89,27 @@ export default function App() {
 
   const pathname =
     window.location.pathname;
+
+  const [invitationRoute, setInvitationRoute] = useState<InvitationRouteState>(
+    () => parseInvitationRouteFromHash(window.location.hash),
+  );
+
+  const handleInvitationExit = useCallback(() => {
+    setInvitationRoute({
+      isInvitationRoute: false,
+      tokenHash: '',
+      verificationType: null,
+    });
+  }, []);
+
+  useEffect(() => {
+    const syncInvitationRoute = () => {
+      setInvitationRoute(parseInvitationRouteFromHash(window.location.hash));
+    };
+
+    window.addEventListener('hashchange', syncInvitationRoute);
+    return () => window.removeEventListener('hashchange', syncInvitationRoute);
+  }, []);
 
   /* ---------------------------------------------------------------------- */
   /* VIEW ACCESS                                                             */
@@ -58,6 +127,22 @@ export default function App() {
     }
   }, [profile, activeView]);
 
+  // Invitation tokens are placed in the URL fragment so link-preview bots
+  // can fetch the app page without consuming the one-time Auth token. The
+  // recipient must explicitly accept the invitation to call verifyOtp().
+  // Render before the auth loading check so verifyOtp() profile loading does
+  // not unmount the acceptance screen before history cleanup and onAccepted().
+  if (invitationRoute.isInvitationRoute) {
+    return (
+      <InvitationAcceptancePage
+        tokenHash={invitationRoute.tokenHash}
+        verificationType={invitationRoute.verificationType}
+        onAccepted={handleInvitationExit}
+        onReturnToSignIn={handleInvitationExit}
+      />
+    );
+  }
+
   /* ---------------------------------------------------------------------- */
   /* LOADING                                                                 */
   /* ---------------------------------------------------------------------- */
@@ -71,54 +156,26 @@ export default function App() {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* PUBLIC REGISTRATION DISABLED                                            */
-  /* ---------------------------------------------------------------------- */
-
-  /*
-   * User accounts are now created only by the Administrator
-   * through the Member Module.
-   *
-   * The old StudentRegistrationPage is intentionally no longer
-   * reachable through the application.
-   *
-   * This keeps the old component available temporarily so that
-   * removing it later does not happen before the new provisioning
-   * flow has been fully tested.
-   */
-  if (pathname === '/student-register') {
-    return <LoginPage />;
-  }
-
-  /* ---------------------------------------------------------------------- */
-  /* COMMON LOGIN                                                            */
-  /* ---------------------------------------------------------------------- */
-
-  /*
-   * There is only one login page for every role:
-   *
-   * Administrator
-   * Librarian
-   * HOD
-   * Staff
-   * Faculty
-   * Student
-   *
-   * /student-login is kept as a compatibility route and uses
-   * the same LoginPage.
-   */
-  if (
-    pathname === '/student-login' &&
-    (!session || !profile)
-  ) {
-    return <LoginPage />;
-  }
-
-  /* ---------------------------------------------------------------------- */
   /* NOT AUTHENTICATED                                                       */
   /* ---------------------------------------------------------------------- */
 
   if (!session || !profile) {
+    if (
+      pathname === '/student-login' ||
+      pathname === '/student-dashboard' ||
+      pathname === '/student-register'
+    ) {
+      return <StudentLoginPage />;
+    }
+
     return <LoginPage />;
+  }
+
+  // Newly invited users must choose a private password before
+  // entering the application. This metadata flag is UI onboarding
+  // state only; authorization continues to use profiles and RLS.
+  if (session.user.app_metadata?.needs_password_setup === true) {
+    return <PasswordSetupPage />;
   }
 
   /* ---------------------------------------------------------------------- */
@@ -202,8 +259,8 @@ export default function App() {
 
       case 'settings':
         return (
-          <PlaceholderPage
-            view="settings"
+          <LibrarySettingsPage
+            title="Settings"
             description="Configure library policies, categories, and system preferences."
           />
         );

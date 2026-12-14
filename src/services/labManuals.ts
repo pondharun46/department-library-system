@@ -9,6 +9,47 @@ const LAB_MANUAL_FILES_BUCKET = 'lab-manual-files';
 const MASTER_RECORDS_TABLE = 'lab_manual_master_records';
 const STUDENT_RECORDS_TABLE = 'lab_manual_student_records';
 
+async function cleanupFailedUpload(
+  filePath: string,
+  operationError: unknown,
+): Promise<never> {
+  const { error: cleanupError } = await supabase.storage
+    .from(LAB_MANUAL_FILES_BUCKET)
+    .remove([filePath]);
+
+  if (cleanupError) {
+    const operationMessage = operationError instanceof Error
+      ? operationError.message
+      : String(operationError);
+    throw new Error(
+      `The database did not save the uploaded PDF, and cleanup failed. The file may remain at "${filePath}". Database error: ${operationMessage}. Storage error: ${cleanupError.message}`,
+    );
+  }
+
+  throw operationError;
+}
+
+async function restoreDeletedRecord(
+  table: typeof MASTER_RECORDS_TABLE | typeof STUDENT_RECORDS_TABLE,
+  record: Record<string, unknown>,
+  filePath: string,
+  storageError: { message: string },
+): Promise<never> {
+  const { error: restoreError } = await supabase
+    .from(table)
+    .insert(record);
+
+  if (restoreError) {
+    throw new Error(
+      `Storage cleanup failed for "${filePath}" and the metadata record could not be restored. Review the record and file manually. Storage error: ${storageError.message}. Restore error: ${restoreError.message}`,
+    );
+  }
+
+  throw new Error(
+    `Storage cleanup failed for "${filePath}". Its metadata record was restored; verify the file and retry deletion. ${storageError.message}`,
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* TYPES                                                                      */
 /* -------------------------------------------------------------------------- */
@@ -364,11 +405,7 @@ export async function deleteLabManual(
 ): Promise<void> {
   const { data: manual, error: fetchError } = await supabase
     .from('lab_manuals')
-    .select(`
-      file_path,
-      master_record_file_path,
-      student_record_file_path
-    `)
+    .select('*')
     .eq('id', id)
     .maybeSingle();
 
@@ -376,12 +413,16 @@ export async function deleteLabManual(
     throw fetchError;
   }
 
+  if (!manual) {
+    throw new Error('The lab manual no longer exists. Refresh and retry.');
+  }
+
   const {
     data: masterRecords,
     error: masterRecordsError,
   } = await supabase
     .from(MASTER_RECORDS_TABLE)
-    .select('file_path')
+    .select('*')
     .eq('lab_manual_id', id);
 
   if (masterRecordsError) {
@@ -393,7 +434,7 @@ export async function deleteLabManual(
     error: studentRecordsError,
   } = await supabase
     .from(STUDENT_RECORDS_TABLE)
-    .select('file_path')
+    .select('*')
     .eq('lab_manual_id', id);
 
   if (studentRecordsError) {
@@ -401,9 +442,9 @@ export async function deleteLabManual(
   }
 
   const filePaths = [
-    manual?.file_path,
-    manual?.master_record_file_path,
-    manual?.student_record_file_path,
+    manual.file_path,
+    manual.master_record_file_path,
+    manual.student_record_file_path,
 
     ...(masterRecords ?? []).map(
       (record) => record.file_path,
@@ -418,23 +459,58 @@ export async function deleteLabManual(
 
   const uniqueFilePaths = [...new Set(filePaths)];
 
-  if (uniqueFilePaths.length > 0) {
-    const { error: storageError } = await supabase.storage
-      .from(LAB_MANUAL_FILES_BUCKET)
-      .remove(uniqueFilePaths);
-
-    if (storageError) {
-      throw storageError;
-    }
-  }
-
-  const { error: deleteError } = await supabase
+  const { data: deletedRows, error: deleteError } = await supabase
     .from('lab_manuals')
     .delete()
-    .eq('id', id);
+    .eq('id', id)
+    .select('id');
 
   if (deleteError) {
     throw deleteError;
+  }
+
+  if (!deletedRows?.length) {
+    throw new Error('The lab manual record was not deleted. Refresh and retry.');
+  }
+
+  if (uniqueFilePaths.length === 0) return;
+
+  const { error: storageError } = await supabase.storage
+    .from(LAB_MANUAL_FILES_BUCKET)
+    .remove(uniqueFilePaths);
+
+  if (storageError) {
+    try {
+      const { error: restoreManualError } = await supabase
+        .from('lab_manuals')
+        .insert(manual);
+
+      if (restoreManualError) throw restoreManualError;
+
+      if (masterRecords?.length) {
+        const { error: restoreMasterError } = await supabase
+          .from(MASTER_RECORDS_TABLE)
+          .insert(masterRecords);
+        if (restoreMasterError) throw restoreMasterError;
+      }
+
+      if (studentRecords?.length) {
+        const { error: restoreStudentError } = await supabase
+          .from(STUDENT_RECORDS_TABLE)
+          .insert(studentRecords);
+        if (restoreStudentError) throw restoreStudentError;
+      }
+    } catch (restoreError) {
+      const storageMessage = storageError.message;
+      const restoreMessage = restoreError instanceof Error ? restoreError.message : String(restoreError);
+      throw new Error(
+        `Storage cleanup failed and lab-manual metadata could not be fully restored. Review these file paths: ${uniqueFilePaths.join(', ')}. Storage error: ${storageMessage}. Restore error: ${restoreMessage}`,
+      );
+    }
+
+    throw new Error(
+      `Storage cleanup failed. Lab-manual metadata was restored so the files remain discoverable; Storage may have removed some files before reporting the failure. Review and retry cleanup for: ${uniqueFilePaths.join(', ')}. ${storageError.message}`,
+    );
   }
 }
 
@@ -588,11 +664,7 @@ export async function uploadLabManualPdf(
     .eq('id', manualId);
 
   if (updateError) {
-    await supabase.storage
-      .from(LAB_MANUAL_FILES_BUCKET)
-      .remove([filePath]);
-
-    throw updateError;
+    await cleanupFailedUpload(filePath, updateError);
   }
 
   return fileMetadata;
@@ -649,11 +721,7 @@ export async function uploadLegacyStudentRecordPdf(
     .eq('id', manualId);
 
   if (updateError) {
-    await supabase.storage
-      .from(LAB_MANUAL_FILES_BUCKET)
-      .remove([filePath]);
-
-    throw updateError;
+    await cleanupFailedUpload(filePath, updateError);
   }
 
   return fileMetadata;
@@ -704,11 +772,7 @@ export async function uploadMasterRecordPdf(
     .single();
 
   if (insertError) {
-    await supabase.storage
-      .from(LAB_MANUAL_FILES_BUCKET)
-      .remove([filePath]);
-
-    throw insertError;
+    await cleanupFailedUpload(filePath, insertError);
   }
 
   return data;
@@ -744,21 +808,53 @@ export async function deleteMasterRecordPdf(
   recordId: string,
   filePath: string,
 ): Promise<void> {
+  const { data: record, error: lookupError } = await supabase
+    .from(MASTER_RECORDS_TABLE)
+    .select('*')
+    .eq('id', recordId)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+
+  if (!record) {
+    const { error: cleanupError } = await supabase.storage
+      .from(LAB_MANUAL_FILES_BUCKET)
+      .remove([filePath]);
+    if (cleanupError) {
+      throw new Error(`Master-record metadata is missing and Storage cleanup failed for "${filePath}": ${cleanupError.message}`);
+    }
+    return;
+  }
+
+  if (record.file_path !== filePath) {
+    throw new Error('The Master Record file changed. Refresh the list and retry.');
+  }
+
+  const { data: deletedRows, error: deleteError } = await supabase
+    .from(MASTER_RECORDS_TABLE)
+    .delete()
+    .eq('id', recordId)
+    .select('id');
+
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  if (!deletedRows?.length) {
+    throw new Error('The Master Record metadata was not deleted. Refresh and retry.');
+  }
+
   const { error: storageError } = await supabase.storage
     .from(LAB_MANUAL_FILES_BUCKET)
     .remove([filePath]);
 
   if (storageError) {
-    throw storageError;
-  }
-
-  const { error: deleteError } = await supabase
-    .from(MASTER_RECORDS_TABLE)
-    .delete()
-    .eq('id', recordId);
-
-  if (deleteError) {
-    throw deleteError;
+    await restoreDeletedRecord(
+      MASTER_RECORDS_TABLE,
+      record as Record<string, unknown>,
+      filePath,
+      storageError,
+    );
   }
 }
 
@@ -807,11 +903,7 @@ export async function uploadStudentRecordPdf(
     .single();
 
   if (insertError) {
-    await supabase.storage
-      .from(LAB_MANUAL_FILES_BUCKET)
-      .remove([filePath]);
-
-    throw insertError;
+    await cleanupFailedUpload(filePath, insertError);
   }
 
   return data;
@@ -847,21 +939,53 @@ export async function deleteStudentRecordPdf(
   recordId: string,
   filePath: string,
 ): Promise<void> {
+  const { data: record, error: lookupError } = await supabase
+    .from(STUDENT_RECORDS_TABLE)
+    .select('*')
+    .eq('id', recordId)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+
+  if (!record) {
+    const { error: cleanupError } = await supabase.storage
+      .from(LAB_MANUAL_FILES_BUCKET)
+      .remove([filePath]);
+    if (cleanupError) {
+      throw new Error(`Student-record metadata is missing and Storage cleanup failed for "${filePath}": ${cleanupError.message}`);
+    }
+    return;
+  }
+
+  if (record.file_path !== filePath) {
+    throw new Error('The Student Record file changed. Refresh the list and retry.');
+  }
+
+  const { data: deletedRows, error: deleteError } = await supabase
+    .from(STUDENT_RECORDS_TABLE)
+    .delete()
+    .eq('id', recordId)
+    .select('id');
+
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  if (!deletedRows?.length) {
+    throw new Error('The Student Record metadata was not deleted. Refresh and retry.');
+  }
+
   const { error: storageError } = await supabase.storage
     .from(LAB_MANUAL_FILES_BUCKET)
     .remove([filePath]);
 
   if (storageError) {
-    throw storageError;
-  }
-
-  const { error: deleteError } = await supabase
-    .from(STUDENT_RECORDS_TABLE)
-    .delete()
-    .eq('id', recordId);
-
-  if (deleteError) {
-    throw deleteError;
+    await restoreDeletedRecord(
+      STUDENT_RECORDS_TABLE,
+      record as Record<string, unknown>,
+      filePath,
+      storageError,
+    );
   }
 }
 
@@ -878,6 +1002,65 @@ export async function deleteLabManualPdf(
 
   if (error) {
     throw error;
+  }
+}
+
+/** Clears the database reference first and restores it if Storage deletion fails. */
+export async function deleteLabManualPdfAndClearMetadata(
+  manualId: string,
+  filePath: string,
+): Promise<void> {
+  const { data: metadata, error: lookupError } = await supabase
+    .from('lab_manuals')
+    .select('file_path, file_name, file_size, file_type')
+    .eq('id', manualId)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+  if (!metadata) throw new Error('The lab manual no longer exists. Refresh and retry.');
+  if (metadata.file_path !== filePath) {
+    throw new Error('The lab-manual PDF changed. Refresh and retry deletion.');
+  }
+
+  const { data: updatedRows, error: clearError } = await supabase
+    .from('lab_manuals')
+    .update({
+      file_path: null,
+      file_name: null,
+      file_size: null,
+      file_type: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', manualId)
+    .select('id');
+
+  if (clearError) throw clearError;
+  if (!updatedRows?.length) {
+    throw new Error('The PDF reference was not cleared. Refresh and retry.');
+  }
+
+  const { error: storageError } = await supabase.storage
+    .from(LAB_MANUAL_FILES_BUCKET)
+    .remove([filePath]);
+
+  if (storageError) {
+    const { error: restoreError } = await supabase
+      .from('lab_manuals')
+      .update({
+        ...metadata,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', manualId);
+
+    if (restoreError) {
+      throw new Error(
+        `Storage cleanup failed for "${filePath}" and the database reference could not be restored. Review the lab manual and file manually. Storage error: ${storageError.message}. Restore error: ${restoreError.message}`,
+      );
+    }
+
+    throw new Error(
+      `Storage cleanup failed for "${filePath}". The database reference was restored; verify the file and retry deletion. ${storageError.message}`,
+    );
   }
 }
 

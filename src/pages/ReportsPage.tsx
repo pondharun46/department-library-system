@@ -28,6 +28,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useAuth } from '@/hooks/useAuth';
+import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 
 import { canManageReports } from '@/lib/permissions';
 
@@ -109,6 +110,9 @@ export function ReportsPage() {
   const [deletingFileId, setDeletingFileId] =
     useState<string | null>(null);
 
+  const [deletingReportId, setDeletingReportId] =
+    useState<string | null>(null);
+
   const [replacingFileId, setReplacingFileId] =
     useState<string | null>(null);
 
@@ -117,6 +121,17 @@ export function ReportsPage() {
 
   const [formError, setFormError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const editorDialogRef = useAccessibleModal(
+    showEditor,
+    () => {
+      if (!saving) closeEditor();
+    },
+  );
+  const detailsDialogRef = useAccessibleModal(
+    showDetails,
+    () => closeDetails(),
+  );
 
   const canManage = profile
     ? canManageReports(profile.role)
@@ -252,6 +267,11 @@ export function ReportsPage() {
     setForm(emptyForm);
   }
 
+  function closeDetails() {
+    setShowDetails(false);
+    setViewingReport(null);
+  }
+
   function openDetails(report: Report) {
     setViewingReport(report);
     setShowDetails(true);
@@ -321,9 +341,10 @@ export function ReportsPage() {
         error,
       );
 
-      setFormError(
-        'Failed to delete the PDF attachment.',
-      );
+      setFormError(error instanceof Error
+        ? error.message
+        : 'Failed to delete the PDF attachment.');
+      await loadReports();
     } finally {
       setDeletingFileId(null);
     }
@@ -374,6 +395,7 @@ export function ReportsPage() {
           ? error.message
           : 'Failed to replace the PDF attachment.',
       );
+      await loadReports();
     } finally {
       setReplacingFileId(null);
     }
@@ -533,24 +555,31 @@ export function ReportsPage() {
 
       closeEditor();
       await loadReports();
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(
         'Failed to save report:',
         error,
       );
 
+      const errorDetails =
+        typeof error === 'object' && error !== null
+          ? error as { code?: unknown; message?: unknown }
+          : {};
+      const errorMessage =
+        typeof errorDetails.message === 'string'
+          ? errorDetails.message
+          : '';
+
       if (
-        error?.code === '23505' ||
-        error?.message
-          ?.toLowerCase()
-          .includes('duplicate')
+        errorDetails.code === '23505' ||
+        errorMessage.toLowerCase().includes('duplicate')
       ) {
         setFormError(
           'This Report ID is already in use. Enter a different Report ID.',
         );
       } else {
         setFormError(
-          error?.message ||
+          errorMessage ||
             'Failed to save the report.',
         );
       }
@@ -576,6 +605,9 @@ export function ReportsPage() {
       return;
     }
 
+    let removedAttachmentCount = 0;
+    setDeletingReportId(report.id);
+
     try {
       setFormError('');
       setSuccessMessage('');
@@ -583,17 +615,8 @@ export function ReportsPage() {
       const files = reportFiles[report.id] ?? [];
 
       for (const file of files) {
-        try {
-          await deleteReportFile(
-            file.id,
-            file.file_path,
-          );
-        } catch (fileError) {
-          console.error(
-            'Failed to delete report PDF:',
-            fileError,
-          );
-        }
+        await deleteReportFile(file.id, file.file_path);
+        removedAttachmentCount += 1;
       }
 
       await deleteReport(report.id);
@@ -609,9 +632,16 @@ export function ReportsPage() {
         error,
       );
 
-      setFormError(
-        'Failed to delete the report.',
-      );
+      const detail = error instanceof Error
+        ? error.message
+        : 'The report could not be deleted.';
+      const removedNotice = removedAttachmentCount > 0
+        ? `${removedAttachmentCount} attachment${removedAttachmentCount === 1 ? ' was' : 's were'} removed before the report deletion stopped. `
+        : '';
+      setFormError(`${removedNotice}${detail}`);
+      await loadReports();
+    } finally {
+      setDeletingReportId(null);
     }
   }
 
@@ -1017,12 +1047,16 @@ export function ReportsPage() {
                                 <button
                                   type="button"
                                   title="Delete"
+                                  aria-label={`Delete report ${report.report_code}`}
+                                  disabled={deletingReportId === report.id}
                                   onClick={() =>
                                     void handleDelete(report)
                                   }
-                                  className="rounded-md p-2 text-red-500 hover:bg-red-50 hover:text-red-700"
+                                  className="rounded-md p-2 text-red-500 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                  <Trash2 className="h-4 w-4" />
+                                  {deletingReportId === report.id
+                                    ? <Spinner label="Deleting report…" />
+                                    : <Trash2 className="h-4 w-4" />}
                                 </button>
                               </>
                             )}
@@ -1042,10 +1076,17 @@ export function ReportsPage() {
 
       {showEditor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white shadow-xl">
+          <div
+            ref={editorDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-editor-dialog-title"
+            tabIndex={-1}
+            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <div>
-                <h2 className="text-xl font-semibold text-slate-900">
+                <h2 id="report-editor-dialog-title" className="text-xl font-semibold text-slate-900">
                   {editingReport
                     ? 'Edit report'
                     : 'Add report'}
@@ -1059,6 +1100,8 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={closeEditor}
+                disabled={saving}
+                aria-label="Close report editor"
                 className="rounded-md p-2 text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
@@ -1319,6 +1362,7 @@ export function ReportsPage() {
                   type="button"
                   variant="secondary"
                   onClick={closeEditor}
+                  disabled={saving}
                 >
                   Cancel
                 </Button>
@@ -1343,10 +1387,17 @@ export function ReportsPage() {
 
       {showDetails && viewingReport && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white shadow-xl">
+          <div
+            ref={detailsDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-details-dialog-title"
+            tabIndex={-1}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <div>
-                <h2 className="text-xl font-semibold text-slate-900">
+                <h2 id="report-details-dialog-title" className="text-xl font-semibold text-slate-900">
                   {viewingReport.project_title}
                 </h2>
 
@@ -1357,7 +1408,8 @@ export function ReportsPage() {
 
               <button
                 type="button"
-                onClick={() => setShowDetails(false)}
+                onClick={closeDetails}
+                aria-label="Close report details"
                 className="rounded-md p-2 text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
@@ -1525,7 +1577,7 @@ export function ReportsPage() {
 
             <div className="flex justify-end border-t border-slate-200 px-6 py-4">
               <Button
-                onClick={() => setShowDetails(false)}
+                onClick={closeDetails}
               >
                 Close
               </Button>

@@ -20,6 +20,10 @@ import {
   FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
+  Clock,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -35,8 +39,10 @@ import {
   updateProfileRecord,
   provisionMember,
   setMemberActiveStatus,
+  reissueMemberInvitation,
   bulkImportStudents,
-  type BulkStudentImportResult,
+  CLIENT_BATCH_SIZE,
+  BulkImportBatchError,
   type ProvisionMemberInput,
 } from '@/services/members';
 import type {
@@ -80,6 +86,39 @@ const REQUIRED_CSV_HEADERS = [
   'Section',
 ];
 
+interface PendingInvitation {
+  fullName: string;
+  email: string;
+  invitationLink: string;
+  verificationType?: 'invite' | 'recovery';
+  purpose?: 'created' | 'reissued';
+}
+
+async function copyInvitationLink(link: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+      return;
+    }
+  } catch {
+    // Fall back to the temporary textarea copy method below.
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = link;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand('copy');
+  textarea.remove();
+
+  if (!copied) {
+    throw new Error('Copy is unavailable. Reveal the link and copy it manually.');
+  }
+}
+
 export function MembersPage() {
   const { profile: currentUser } = useAuth();
 
@@ -100,11 +139,15 @@ export function MembersPage() {
     useState<ProfileWithMember | null>(null);
 
   const [showAddMember, setShowAddMember] = useState(false);
+  const [pendingInvitation, setPendingInvitation] =
+    useState<PendingInvitation | null>(null);
 
   const [showBulkImport, setShowBulkImport] =
     useState(false);
 
   const [changingStatusProfileId, setChangingStatusProfileId] =
+    useState<string | null>(null);
+  const [reissuingInvitationProfileId, setReissuingInvitationProfileId] =
     useState<string | null>(null);
 
   /*
@@ -209,6 +252,53 @@ export function MembersPage() {
       );
     } finally {
       setChangingStatusProfileId(null);
+    }
+  };
+
+  const handleReissueInvitation = async (
+    memberProfile: ProfileWithMember,
+  ) => {
+    if (!canCreateMembers) {
+      setError('Only the Administrator can generate account setup links.');
+      return;
+    }
+
+    if (memberProfile.role === 'admin' || !memberProfile.is_active) {
+      setError('Only active non-Administrator accounts are eligible for setup recovery.');
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Generate a fresh account setup link for ${memberProfile.full_name || memberProfile.email}? Share only the newest link privately with the intended member.`,
+    );
+    if (!confirmed) return;
+
+    setReissuingInvitationProfileId(memberProfile.id);
+    setError('');
+    setNotice('');
+
+    try {
+      const result = await reissueMemberInvitation(memberProfile.id);
+      setPendingInvitation({
+        fullName: result.user.fullName || memberProfile.full_name || 'Member',
+        email: result.user.email,
+        invitationLink: result.invitationLink,
+        verificationType: result.verificationType,
+        purpose: 'reissued',
+      });
+      showSuccess(
+        result.verificationType === 'recovery'
+          ? 'A fresh account setup recovery link is ready. Share it privately with the member.'
+          : 'A fresh invitation link is ready. Share it privately with the member.',
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to generate a new account setup link.',
+      );
+    } finally {
+      setReissuingInvitationProfileId(null);
     }
   };
 
@@ -557,6 +647,24 @@ export function MembersPage() {
                             )}
 
                             {canManageAccountStatus &&
+                              !isAdministrator &&
+                              p.is_active && (
+                                <IconButton
+                                  label="Generate a fresh invitation or account setup recovery link"
+                                  disabled={reissuingInvitationProfileId === p.id}
+                                  onClick={() =>
+                                    void handleReissueInvitation(p)
+                                  }
+                                >
+                                  {reissuingInvitationProfileId === p.id ? (
+                                    <RefreshCw className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <RefreshCw className="h-4 w-4" />
+                                  )}
+                                </IconButton>
+                              )}
+
+                            {canManageAccountStatus &&
                               !isAdministrator && (
                                 <IconButton
                                   label={
@@ -597,25 +705,31 @@ export function MembersPage() {
           onSave={async (input) => {
             const result = await provisionMember(input);
 
+            setPendingInvitation({
+              fullName: input.fullName,
+              email: result.user.email,
+              invitationLink: result.invitationLink,
+              verificationType: 'invite',
+              purpose: 'created',
+            });
             setShowAddMember(false);
-
-            const initialPassword =
-              typeof result?.initialPassword === 'string'
-                ? result.initialPassword
-                : null;
-
-            if (initialPassword) {
-              showSuccess(
-                `Member created successfully. Initial password: ${initialPassword}`,
-              );
-            } else {
-              showSuccess(
-                'Member created successfully.',
-              );
-            }
+            showSuccess(
+              'Member account created. Copy the private invitation link and share it directly with the member.',
+            );
 
             await loadData();
           }}
+        />
+      )}
+
+      {pendingInvitation && (
+        <InvitationLinkDialog
+          fullName={pendingInvitation.fullName}
+          email={pendingInvitation.email}
+          invitationLink={pendingInvitation.invitationLink}
+          verificationType={pendingInvitation.verificationType ?? 'invite'}
+          purpose={pendingInvitation.purpose ?? 'created'}
+          onClose={() => setPendingInvitation(null)}
         />
       )}
 
@@ -742,10 +856,12 @@ function IconButton({
   label,
   onClick,
   children,
+  disabled = false,
 }: {
   label: string;
   onClick: () => void;
   children: ReactNode;
+  disabled?: boolean;
 }) {
   return (
     <Button
@@ -753,6 +869,7 @@ function IconButton({
       size="sm"
       onClick={onClick}
       aria-label={label}
+      disabled={disabled}
     >
       {children}
     </Button>
@@ -831,6 +948,116 @@ function Detail({
 
       <p className="mt-1 text-gray-700">{value}</p>
     </div>
+  );
+}
+
+function InvitationLinkDialog({
+  fullName,
+  email,
+  invitationLink,
+  verificationType,
+  purpose,
+  onClose,
+}: PendingInvitation & {
+  verificationType: 'invite' | 'recovery';
+  purpose: 'created' | 'reissued';
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
+  const [showLink, setShowLink] = useState(false);
+  const isRecovery = verificationType === 'recovery';
+  const isReissued = purpose === 'reissued';
+
+  async function handleCopy() {
+    setCopyError('');
+    try {
+      await copyInvitationLink(invitationLink);
+      setCopied(true);
+    } catch (cause) {
+      setCopied(false);
+      setShowLink(true);
+      setCopyError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to copy the account setup link.',
+      );
+    }
+  }
+
+  const modalTitle = isRecovery
+    ? 'Account setup recovery link ready'
+    : isReissued
+      ? 'Fresh invitation link ready'
+      : 'Private invitation link ready';
+
+  const actionLabel = isRecovery ? 'recovery link' : 'invitation link';
+
+  return (
+    <Modal title={modalTitle} onClose={onClose}>
+      <div className="space-y-4 p-5">
+        <div className="rounded-lg border border-success-100 bg-success-50 p-4 text-sm text-success-800">
+          <p className="font-medium">
+            {isReissued
+              ? 'A fresh account setup link was generated for the existing account.'
+              : 'Account, profile, and membership created.'}
+          </p>
+          <p className="mt-1 text-xs">
+            No email was sent. Copy this one-time {actionLabel} and share it privately with {fullName} ({email}).
+          </p>
+          {isReissued && (
+            <p className="mt-2 text-xs font-medium">
+              Share the newest link only. Do not reuse an older link.
+            </p>
+          )}
+        </div>
+
+        <Button type="button" onClick={() => void handleCopy()} className="w-full">
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? 'Link copied' : `Copy ${actionLabel}`}
+        </Button>
+
+        {copyError && (
+          <p className="text-xs text-error-700" role="alert">{copyError}</p>
+        )}
+
+        <button
+          type="button"
+          className="w-full text-center text-sm font-medium text-primary-700 hover:text-primary-900"
+          onClick={() => setShowLink((value) => !value)}
+        >
+          {showLink ? 'Hide link' : 'Show link'}
+        </button>
+
+        {showLink && (
+          <div>
+            <label htmlFor="manual-invitation-link" className="label">
+              Select and copy the private account setup link
+            </label>
+            <input
+              id="manual-invitation-link"
+              className="input text-xs"
+              readOnly
+              value={invitationLink}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </div>
+        )}
+
+        <div className="rounded-lg border border-warning-100 bg-warning-50 p-3 text-xs text-warning-800">
+          <p className="font-medium">Keep this link private.</p>
+          <p className="mt-1">
+            Anyone who has the link may be able to use it to access the account setup flow. Share it only with the intended member, never in a group or public channel. The link is single-use and follows the expiry configured in Supabase Auth.
+          </p>
+        </div>
+
+        <div className="flex justify-end">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -1159,6 +1386,31 @@ function AddMemberEditor({
   );
 }
 
+type BulkRowOutcome =
+  | 'created'
+  | 'failed_rolled_back'
+  | 'failed_cleanup_warning'
+  | 'rejected_not_created'
+  | 'uncertain'
+  | 'not_submitted';
+
+interface BulkTrackedRowResult {
+  rowNumber: number;
+  fullName: string;
+  email: string;
+  registerNumber: string;
+  outcome: BulkRowOutcome;
+  invitationLink?: string;
+  cleanupWarning?: string;
+  message: string;
+}
+
+interface BulkBatchProgress {
+  currentBatch: number;
+  totalBatches: number;
+  retrying?: boolean;
+}
+
 function BulkImportStudentsEditor({
   onClose,
   onImported,
@@ -1172,8 +1424,18 @@ function BulkImportStudentsEditor({
   const [dragActive, setDragActive] = useState(false);
   const [validating, setValidating] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] =
-    useState<BulkStudentImportResult | null>(null);
+  const [importCompleted, setImportCompleted] = useState(false);
+  const [batchProgress, setBatchProgress] =
+    useState<BulkBatchProgress | null>(null);
+  const [importStoppedReason, setImportStoppedReason] = useState('');
+  const [trackedResults, setTrackedResults] = useState<
+    BulkTrackedRowResult[]
+  >([]);
+  const [copiedInvitationRow, setCopiedInvitationRow] =
+    useState<string | null>(null);
+  const [invitationCopyError, setInvitationCopyError] = useState('');
+  const [showInvitationLinkRow, setShowInvitationLinkRow] =
+    useState<string | null>(null);
 
   const validRows = rows.filter(
     (row) => row.errors.length === 0,
@@ -1183,9 +1445,60 @@ function BulkImportStudentsEditor({
     (row) => row.errors.length > 0,
   );
 
+  const createdCount = trackedResults.filter(
+    (row) => row.outcome === 'created',
+  ).length;
+  const failedCount = trackedResults.filter(
+    (row) => row.outcome === 'failed_rolled_back',
+  ).length;
+  const rejectedCount = trackedResults.filter(
+    (row) => row.outcome === 'rejected_not_created',
+  ).length;
+  const cleanupWarningCount = trackedResults.filter(
+    (row) => row.outcome === 'failed_cleanup_warning',
+  ).length;
+  const uncertainCount = trackedResults.filter(
+    (row) => row.outcome === 'uncertain',
+  ).length;
+  const manualReviewCount = cleanupWarningCount + uncertainCount;
+  const notSubmittedCount = trackedResults.filter(
+    (row) => row.outcome === 'not_submitted',
+  ).length;
+  const retryableRows = validRows.filter((row) =>
+    trackedResults.some(
+      (result) =>
+        result.rowNumber === row.rowNumber &&
+        result.outcome === 'not_submitted',
+    ),
+  );
+  const processedCount = trackedResults.length - notSubmittedCount;
+
+  const handleCopyInvitation = async (rowKey: string, link: string) => {
+    setInvitationCopyError('');
+    try {
+      await copyInvitationLink(link);
+      setCopiedInvitationRow(rowKey);
+      setShowInvitationLinkRow(null);
+    } catch (cause) {
+      setCopiedInvitationRow(null);
+      setShowInvitationLinkRow(rowKey);
+      setInvitationCopyError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to copy the invitation link.',
+      );
+    }
+  };
+
   const handleFile = async (file: File) => {
     setFormError('');
-    setImportResult(null);
+    setImportCompleted(false);
+    setBatchProgress(null);
+    setImportStoppedReason('');
+    setTrackedResults([]);
+    setCopiedInvitationRow(null);
+    setInvitationCopyError('');
+    setShowInvitationLinkRow(null);
     setRows([]);
     setFileName('');
 
@@ -1242,46 +1555,337 @@ function BulkImportStudentsEditor({
     event.target.value = '';
   };
 
+  const preflightExistingRecords = async (
+    candidateRows: BulkStudentRow[],
+  ): Promise<boolean> => {
+    if (candidateRows.length === 0) {
+      return false;
+    }
+
+    setValidating(true);
+    setFormError('');
+
+    try {
+      // Reuse the same RLS-protected member directory query used by the
+      // Members page. The Edge Function still performs authoritative
+      // duplicate checks for every batch to protect against concurrent edits.
+      const existingProfiles = await getMembers();
+      const existingEmails = new Set(
+        existingProfiles
+          .map((profile) => profile.email.trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const existingRegisterNumbers = new Set(
+        existingProfiles
+          .map((profile) => profile.register_number?.trim() ?? '')
+          .filter(Boolean),
+      );
+      const existingMemberCodes = new Set(
+        existingProfiles
+          .map((profile) => profile.member?.member_code?.trim() ?? '')
+          .filter(Boolean),
+      );
+      const candidateRowNumbers = new Set(
+        candidateRows.map((row) => row.rowNumber),
+      );
+      let duplicateCount = 0;
+
+      const checkedRows = rows.map((row) => {
+        if (
+          !candidateRowNumbers.has(row.rowNumber) ||
+          row.errors.length > 0
+        ) {
+          return row;
+        }
+
+        const additionalErrors: string[] = [];
+        const normalizedEmail = row.email.trim().toLowerCase();
+        const normalizedRegisterNumber = row.registerNumber.trim();
+
+        if (existingEmails.has(normalizedEmail)) {
+          additionalErrors.push(
+            'This college email already exists in the Members directory.',
+          );
+        }
+        if (existingRegisterNumbers.has(normalizedRegisterNumber)) {
+          additionalErrors.push(
+            'This register number already exists in the Members directory.',
+          );
+        }
+        if (existingMemberCodes.has(normalizedRegisterNumber)) {
+          additionalErrors.push(
+            'This library member code is already in use.',
+          );
+        }
+
+        if (additionalErrors.length > 0) {
+          duplicateCount += 1;
+          return {
+            ...row,
+            errors: [...row.errors, ...additionalErrors],
+          };
+        }
+
+        return row;
+      });
+
+      if (duplicateCount > 0) {
+        setRows(checkedRows);
+        setFormError(
+          `The full-file duplicate check found ${duplicateCount} row(s) that already exist. No new accounts were submitted. Correct the CSV and upload it again.`,
+        );
+        return false;
+      }
+
+      return true;
+    } catch (cause) {
+      setFormError(
+        cause instanceof Error
+          ? `Unable to complete the full-file duplicate check. No accounts were submitted. ${cause.message}`
+          : 'Unable to complete the full-file duplicate check. No accounts were submitted.',
+      );
+      return false;
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  const runBatchImports = async (
+    sourceRows: BulkStudentRow[],
+    retrying: boolean,
+  ) => {
+    if (sourceRows.length === 0 || importing || validating) {
+      return;
+    }
+
+    setFormError('');
+    setImportStoppedReason('');
+    setCopiedInvitationRow(null);
+    setInvitationCopyError('');
+    setShowInvitationLinkRow(null);
+    setImporting(true);
+    setImportCompleted(false);
+
+    const batches: BulkStudentRow[][] = [];
+    for (let index = 0; index < sourceRows.length; index += CLIENT_BATCH_SIZE) {
+      batches.push(sourceRows.slice(index, index + CLIENT_BATCH_SIZE));
+    }
+
+    const previousResultsByRow = new Map<number, BulkTrackedRowResult>(
+      (retrying ? trackedResults : []).map((result) => [
+        result.rowNumber,
+        result,
+      ] as const),
+    );
+    const workingResults: BulkTrackedRowResult[] = validRows.map((row) =>
+      previousResultsByRow.get(row.rowNumber) ?? {
+        rowNumber: row.rowNumber,
+        fullName: row.fullName,
+        email: row.email,
+        registerNumber: row.registerNumber,
+        outcome: 'not_submitted',
+        message: 'Not yet submitted.',
+      },
+    );
+    const resultIndexByRow = new Map<number, number>(
+      workingResults.map((result, index) => [result.rowNumber, index] as const),
+    );
+
+    setTrackedResults(workingResults);
+    setBatchProgress({
+      currentBatch: 1,
+      totalBatches: batches.length,
+      retrying,
+    });
+
+    let anyBatchAttempted = false;
+
+    try {
+      for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
+        const batchRows = batches[batchIndex];
+
+        setBatchProgress({
+          currentBatch: batchIndex + 1,
+          totalBatches: batches.length,
+          retrying,
+        });
+
+        const payloadRows = batchRows.map((row) => ({
+          fullName: row.fullName,
+          email: row.email,
+          registerNumber: row.registerNumber,
+          department: row.department,
+          year: row.year as number,
+          section: row.section,
+        }));
+
+        try {
+          // Set immediately before invoking the function. If the request
+          // fails without a response, its outcome is conservatively unknown.
+          anyBatchAttempted = true;
+          const batchResult = await bulkImportStudents(payloadRows);
+
+          batchRows.forEach((sourceRow) => {
+            const resultIndex = resultIndexByRow.get(sourceRow.rowNumber);
+            const serverRow = batchResult.results.find(
+              (result) =>
+                result.email.trim().toLowerCase() === sourceRow.email.trim().toLowerCase() &&
+                result.registerNumber.trim() === sourceRow.registerNumber.trim(),
+            );
+
+            if (
+              resultIndex === undefined ||
+              !serverRow ||
+              serverRow.email.trim().toLowerCase() !== sourceRow.email.trim().toLowerCase() ||
+              serverRow.registerNumber.trim() !== sourceRow.registerNumber.trim()
+            ) {
+              throw new BulkImportBatchError(
+                'The response could not be safely matched to the submitted student. The outcome of this batch requires manual review.',
+                { isUncertain: true },
+              );
+            }
+
+            if (serverRow.success) {
+              if (!serverRow.invitationLink) {
+                throw new BulkImportBatchError(
+                  'A successful student result did not include a verified invitation link. The outcome of this batch requires manual review.',
+                  { isUncertain: true },
+                );
+              }
+              workingResults[resultIndex] = {
+                rowNumber: sourceRow.rowNumber,
+                fullName: sourceRow.fullName,
+                email: sourceRow.email,
+                registerNumber: sourceRow.registerNumber,
+                outcome: 'created',
+                invitationLink: serverRow.invitationLink,
+                message:
+                  'Account, profile, and library membership created. Share this one-time link privately with the student.',
+              };
+            } else if (serverRow.cleanupStatus === 'cleanup_warning') {
+              workingResults[resultIndex] = {
+                rowNumber: sourceRow.rowNumber,
+                fullName: sourceRow.fullName,
+                email: sourceRow.email,
+                registerNumber: sourceRow.registerNumber,
+                outcome: 'failed_cleanup_warning',
+                cleanupWarning: serverRow.cleanupWarning,
+                message:
+                  serverRow.error ??
+                  serverRow.cleanupWarning ??
+                  'Unable to create student; manual cleanup check required.',
+              };
+            } else if (serverRow.cleanupStatus === 'rolled_back') {
+              workingResults[resultIndex] = {
+                rowNumber: sourceRow.rowNumber,
+                fullName: sourceRow.fullName,
+                email: sourceRow.email,
+                registerNumber: sourceRow.registerNumber,
+                outcome: 'failed_rolled_back',
+                message:
+                  serverRow.error ??
+                  'Unable to create student. The server confirmed that rollback completed.',
+              };
+            } else {
+              throw new BulkImportBatchError(
+                'A failed student result did not include a verified rollback status. The outcome of this batch requires manual review.',
+                { isUncertain: true },
+              );
+            }
+          });
+
+          setTrackedResults([...workingResults]);
+        } catch (cause) {
+          const isBatchError = cause instanceof BulkImportBatchError;
+          const isUncertain = isBatchError ? cause.isUncertain : true;
+          const wasSubmitted = isBatchError ? cause.wasSubmitted : true;
+          const failureMessage =
+            cause instanceof Error
+              ? cause.message
+              : 'Unable to complete this batch.';
+          const failureOutcome: BulkRowOutcome = !wasSubmitted
+            ? 'not_submitted'
+            : isUncertain
+              ? 'uncertain'
+              : 'rejected_not_created';
+
+          batchRows.forEach((sourceRow) => {
+            const resultIndex = resultIndexByRow.get(sourceRow.rowNumber);
+            if (resultIndex === undefined) return;
+
+            workingResults[resultIndex] = {
+              rowNumber: sourceRow.rowNumber,
+              fullName: sourceRow.fullName,
+              email: sourceRow.email,
+              registerNumber: sourceRow.registerNumber,
+              outcome: failureOutcome,
+              message: !wasSubmitted
+                ? `Not submitted: ${failureMessage}`
+                : isUncertain
+                  ? `Outcome unknown due to timeout or network failure (${failureMessage}). Rows in this batch may already exist in Supabase. Do not blindly retry.`
+                  : `Rejected before account creation: ${failureMessage}`,
+            };
+          });
+
+          setTrackedResults([...workingResults]);
+          setImportStoppedReason(
+            !wasSubmitted
+              ? `Stopped before submitting Batch ${batchIndex + 1} of ${batches.length}. The batch remains eligible for retry after the issue is resolved.`
+              : isUncertain
+                ? `Stopped at Batch ${batchIndex + 1} of ${batches.length} because its outcome is unknown. Earlier invitation links were preserved. Do not retry this uncertain batch.`
+                : `Stopped at Batch ${batchIndex + 1} of ${batches.length}. The server rejected this batch before provisioning; later rows were not submitted.`,
+          );
+          break;
+        }
+      }
+    } finally {
+      setImporting(false);
+      setImportCompleted(true);
+      if (anyBatchAttempted) {
+        try {
+          await onImported();
+        } catch (refreshError) {
+          setFormError(
+            refreshError instanceof Error
+              ? refreshError.message
+              : 'Import finished, but the Members list could not be refreshed automatically.',
+          );
+        }
+      }
+    }
+  };
+
   const handleImport = async () => {
     if (
       validating ||
       importing ||
+      importCompleted ||
       rows.length === 0 ||
       invalidRows.length > 0
     ) {
       return;
     }
 
-    setFormError('');
-    setImporting(true);
+    const preflightPassed = await preflightExistingRecords(validRows);
+    if (!preflightPassed) return;
 
-    try {
-      const importRows = validRows.map((row) => ({
-        fullName: row.fullName,
-        email: row.email,
-        registerNumber: row.registerNumber,
-        department: row.department,
-        year: row.year as number,
-        section: row.section,
-      }));
+    await runBatchImports(validRows, false);
+  };
 
-      const result = await bulkImportStudents(importRows);
-
-      setImportResult(result);
-      await onImported();
-    } catch (cause) {
-      setFormError(
-        cause instanceof Error
-          ? cause.message
-          : 'Unable to import students.',
-      );
-    } finally {
-      setImporting(false);
+  const handleRetryRemaining = async () => {
+    if (validating || importing || retryableRows.length === 0) {
+      return;
     }
+
+    const preflightPassed = await preflightExistingRecords(retryableRows);
+    if (!preflightPassed) return;
+
+    await runBatchImports(retryableRows, true);
   };
 
   const isBusy = validating || importing;
-  const completed = importResult !== null;
+  const completed = importCompleted;
+  const showResultsView = importing || importCompleted;
 
   return (
     <Modal
@@ -1298,41 +1902,95 @@ function BulkImportStudentsEditor({
           />
         )}
 
-        {importResult && (
-          <div
-            className={`rounded-lg border p-4 ${
-              importResult.success
-                ? 'border-success-100 bg-success-50 text-success-700'
-                : 'border-error-100 bg-error-50 text-error-700'
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              {importResult.success ? (
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-              ) : (
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-              )}
+        {showResultsView && batchProgress && (
+          <div className="space-y-3">
+            <div
+              className={`rounded-lg border p-4 ${
+                importing
+                  ? 'border-primary-100 bg-primary-50 text-primary-800'
+                  : manualReviewCount > 0 ||
+                    failedCount > 0 ||
+                    rejectedCount > 0 ||
+                    notSubmittedCount > 0
+                    ? 'border-error-100 bg-error-50 text-error-700'
+                    : 'border-success-100 bg-success-50 text-success-700'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                {importing ? (
+                  <Clock className="mt-0.5 h-5 w-5 shrink-0" />
+                ) : manualReviewCount === 0 &&
+                  failedCount === 0 &&
+                  rejectedCount === 0 &&
+                  notSubmittedCount === 0 ? (
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+                )}
 
-              <div>
-                <p className="font-medium">
-                  {importResult.success
-                    ? 'Student import completed successfully.'
-                    : 'Student import completed with errors.'}
-                </p>
+                <div>
+                  <p className="font-medium">
+                    {importing
+                      ? `${batchProgress.retrying ? 'Retrying' : 'Importing'} Batch ${batchProgress.currentBatch} of ${batchProgress.totalBatches}…`
+                      : manualReviewCount === 0 &&
+                          failedCount === 0 &&
+                          rejectedCount === 0 &&
+                          notSubmittedCount === 0
+                        ? 'Student import completed successfully.'
+                        : 'Student import completed with issues requiring attention.'}
+                  </p>
 
-                <p className="mt-1 text-xs">
-                  {importResult.successCount} of{' '}
-                  {importResult.totalRows} students were created.
-                  {importResult.failureCount > 0 && (
-                    <> {importResult.failureCount} failed.</>
+                  <p className="mt-1 text-xs">
+                    {importing
+                      ? `Processed ${processedCount} of ${trackedResults.length} students so far. Do not close this window until processing stops.`
+                      : `Batch ${batchProgress.currentBatch} of ${batchProgress.totalBatches}: ${createdCount} created with private invitation links, ${failedCount} rolled back, ${rejectedCount} rejected before creation, ${manualReviewCount} requiring manual review, ${notSubmittedCount} not yet submitted.`}
+                  </p>
+
+                  {importStoppedReason && (
+                    <p className="mt-2 text-xs font-medium">
+                      {importStoppedReason}
+                    </p>
                   )}
-                </p>
+                </div>
               </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <BulkSummaryCard
+                label="Processed"
+                value={processedCount}
+                tone="neutral"
+              />
+              <BulkSummaryCard
+                label="Created"
+                value={createdCount}
+                tone="success"
+              />
+              <BulkSummaryCard
+                label="Failed (Rolled Back)"
+                value={failedCount}
+                tone="error"
+              />
+              <BulkSummaryCard
+                label="Rejected — Not Created"
+                value={rejectedCount}
+                tone="error"
+              />
+              <BulkSummaryCard
+                label="Manual Review"
+                value={manualReviewCount}
+                tone="warning"
+              />
+              <BulkSummaryCard
+                label="Not Submitted"
+                value={notSubmittedCount}
+                tone="neutral"
+              />
             </div>
           </div>
         )}
 
-        {!completed && (
+        {!showResultsView && (
           <>
             <div className="rounded-lg border border-primary-100 bg-primary-50 p-4">
               <div className="flex items-start gap-3">
@@ -1574,9 +2232,10 @@ function BulkImportStudentsEditor({
                     </p>
 
                     <p className="mt-1 text-xs">
-                      Continue to securely send these rows
-                      to the backend for duplicate checking
-                      and account creation.
+                      Continue to send these rows sequentially in batches
+                      of {CLIENT_BATCH_SIZE} for duplicate checking and
+                      account creation. A private invitation link
+                      will be generated for each successful student.
                     </p>
                   </div>
                 )}
@@ -1585,7 +2244,7 @@ function BulkImportStudentsEditor({
           </>
         )}
 
-        {importResult && importResult.results.length > 0 && (
+        {trackedResults.length > 0 && (
           <div className="overflow-x-auto rounded-lg border border-gray-100">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="border-b border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
@@ -1594,67 +2253,187 @@ function BulkImportStudentsEditor({
                   <th className="px-4 py-3">Student</th>
                   <th className="px-4 py-3">Register Number</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Initial Password</th>
+                  <th className="px-4 py-3">Invitation</th>
                   <th className="px-4 py-3">Details</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {importResult.results.map((result) => (
-                  <tr key={`${result.rowNumber}-${result.registerNumber}`}>
-                    <td className="px-4 py-3 text-gray-500">
-                      {result.rowNumber}
-                    </td>
+                {trackedResults.map((result) => {
+                  const rowKey = `${result.rowNumber}-${result.registerNumber}`;
 
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-primary-900">
-                        {result.fullName || '—'}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {result.email || '—'}
-                      </p>
-                    </td>
+                  return (
+                    <tr key={rowKey}>
+                      <td className="px-4 py-3 text-gray-500">
+                        {result.rowNumber}
+                      </td>
 
-                    <td className="px-4 py-3 text-gray-600">
-                      {result.registerNumber || '—'}
-                    </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-primary-900">
+                          {result.fullName || '—'}
+                        </p>
+                        <p className="text-xs text-gray-500">
+                          {result.email || '—'}
+                        </p>
+                      </td>
 
-                    <td className="px-4 py-3">
-                      {result.success ? (
-                        <div className="flex items-center gap-1.5 text-success-700">
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span className="text-xs font-medium">
-                            Created
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 text-error-700">
-                          <AlertCircle className="h-4 w-4" />
-                          <span className="text-xs font-medium">
-                            Failed
-                          </span>
-                        </div>
-                      )}
-                    </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {result.registerNumber || '—'}
+                      </td>
 
-                    <td className="px-4 py-3 font-mono text-gray-700">
-                      {result.initialPassword ?? '—'}
-                    </td>
+                      <td className="px-4 py-3">
+                        {result.outcome === 'created' && (
+                          <div className="flex items-center gap-1.5 text-success-700">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            <span className="text-xs font-medium">
+                              Created
+                            </span>
+                          </div>
+                        )}
+                        {result.outcome === 'failed_rolled_back' && (
+                          <div className="flex items-center gap-1.5 text-error-700">
+                            <AlertCircle className="h-4 w-4 shrink-0" />
+                            <span className="text-xs font-medium">
+                              Failed (Rolled back)
+                            </span>
+                          </div>
+                        )}
+                        {result.outcome === 'rejected_not_created' && (
+                          <div className="flex items-center gap-1.5 text-error-700">
+                            <AlertCircle className="h-4 w-4 shrink-0" />
+                            <span className="text-xs font-medium">
+                              Rejected — Not Created
+                            </span>
+                          </div>
+                        )}
+                        {result.outcome === 'failed_cleanup_warning' && (
+                          <div className="flex items-center gap-1.5 text-warning-800">
+                            <AlertTriangle className="h-4 w-4 shrink-0" />
+                            <span className="text-xs font-medium">
+                              Cleanup warning
+                            </span>
+                          </div>
+                        )}
+                        {result.outcome === 'uncertain' && (
+                          <div className="flex items-center gap-1.5 text-warning-800">
+                            <AlertTriangle className="h-4 w-4 shrink-0" />
+                            <span className="text-xs font-medium">
+                              Outcome unknown
+                            </span>
+                          </div>
+                        )}
+                        {result.outcome === 'not_submitted' && (
+                          <div className="flex items-center gap-1.5 text-gray-500">
+                            <Clock className="h-4 w-4 shrink-0" />
+                            <span className="text-xs font-medium">
+                              Not yet submitted
+                            </span>
+                          </div>
+                        )}
+                      </td>
 
-                    <td className="px-4 py-3 text-xs text-gray-600">
-                      {result.error ??
-                        (result.success
-                          ? 'Account, profile, and library membership created.'
-                          : 'Unable to create student.')}
-                    </td>
-                  </tr>
-                ))}
+                      <td className="px-4 py-3 text-xs text-gray-600">
+                        {result.outcome === 'created' && result.invitationLink ? (
+                          <div className="space-y-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                void handleCopyInvitation(
+                                  rowKey,
+                                  result.invitationLink ?? '',
+                                )
+                              }
+                            >
+                              {copiedInvitationRow === rowKey
+                                ? <Check className="h-3.5 w-3.5" />
+                                : <Copy className="h-3.5 w-3.5" />}
+                              {copiedInvitationRow === rowKey
+                                ? 'Copied'
+                                : 'Copy link'}
+                            </Button>
+                            <button
+                              type="button"
+                              className="block text-xs text-primary-700 underline"
+                              onClick={() =>
+                                setShowInvitationLinkRow((current) =>
+                                  current === rowKey ? null : rowKey,
+                                )
+                              }
+                            >
+                              {showInvitationLinkRow === rowKey
+                                ? 'Hide link'
+                                : 'Show link'}
+                            </button>
+                            {showInvitationLinkRow === rowKey && (
+                              <input
+                                className="input min-w-[260px] text-xs"
+                                readOnly
+                                value={result.invitationLink}
+                                onFocus={(event) => event.currentTarget.select()}
+                                aria-label={`Invitation link for ${result.fullName}`}
+                              />
+                            )}
+                          </div>
+                        ) : result.outcome === 'rejected_not_created' ? (
+                          'Not issued'
+                        ) : result.outcome === 'not_submitted' ? (
+                          'Not sent'
+                        ) : (
+                          'Unavailable'
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-xs text-gray-600">
+                        {result.message}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
 
-        <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
+        {invitationCopyError && (
+          <p className="text-xs text-error-700" role="alert">
+            {invitationCopyError}
+          </p>
+        )}
+
+        {manualReviewCount > 0 && (
+          <div className="rounded-lg border border-error-100 bg-error-50 p-3 text-xs text-error-700">
+            {manualReviewCount} {manualReviewCount === 1 ? 'row requires' : 'rows require'} manual review in the Members directory because an outcome was unknown after a timeout/network error or cleanup was incomplete. Do not blindly retry uncertain batches.
+          </div>
+        )}
+
+        {createdCount > 0 && (
+          <div className="rounded-lg border border-warning-100 bg-warning-50 p-3 text-xs text-warning-800">
+            Each invitation link is a private, single-use credential. Copy each link and send it only to the matching student. Do not post links in a group or public channel. Links are not emailed automatically.
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+          {completed &&
+            notSubmittedCount > 0 &&
+            retryableRows.length > 0 &&
+            invalidRows.length === 0 && (
+            <div className="mr-auto space-y-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isBusy}
+                onClick={() => void handleRetryRemaining()}
+              >
+                <RefreshCw className="h-4 w-4" />
+                Retry {retryableRows.length} Not Submitted Rows
+              </Button>
+              <p className="text-xs text-gray-500">
+                Only rows confirmed as not submitted are retried. Created, rejected, and uncertain rows are excluded.
+              </p>
+            </div>
+          )}
           <Button
             type="button"
             variant="secondary"
@@ -1664,7 +2443,7 @@ function BulkImportStudentsEditor({
             {completed ? 'Close' : 'Cancel'}
           </Button>
 
-          {!completed && (
+          {!showResultsView && (
             <Button
               type="button"
               disabled={
@@ -1698,14 +2477,16 @@ function BulkSummaryCard({
 }: {
   label: string;
   value: number;
-  tone: 'neutral' | 'success' | 'error';
+  tone: 'neutral' | 'success' | 'error' | 'warning';
 }) {
   const classes =
     tone === 'success'
       ? 'border-success-100 bg-success-50 text-success-700'
       : tone === 'error'
         ? 'border-error-100 bg-error-50 text-error-700'
-        : 'border-gray-100 bg-gray-50 text-gray-700';
+        : tone === 'warning'
+          ? 'border-warning-100 bg-warning-50 text-warning-800'
+          : 'border-gray-100 bg-gray-50 text-gray-700';
 
   return (
     <div

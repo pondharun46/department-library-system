@@ -36,7 +36,7 @@ file_size_limit = "50MiB"
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+additional_redirect_urls = ["https://127.0.0.1:3000", "http://localhost:5173", "http://127.0.0.1:5173"]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
@@ -63,3 +63,21 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/manage-member-status/deno.json"
 entrypoint = "./functions/manage-member-status/index.ts"
+
+[functions.complete-account-setup]
+enabled = true
+verify_jwt = true
+import_map = "./functions/complete-account-setup/deno.json"
+entrypoint = "./functions/complete-account-setup/index.ts"
+
+[functions.bulk-import-students]
+enabled = true
+verify_jwt = true
+import_map = "./functions/bulk-import-students/deno.json"
+entrypoint = "./functions/bulk-import-students/index.ts"
+
+[functions.reissue-invitation]
+enabled = true
+verify_jwt = true
+import_map = "./functions/reissue-invitation/deno.json"
+entrypoint = "./functions/reissue-invitation/index.ts"

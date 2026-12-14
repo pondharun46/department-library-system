@@ -1,8 +1,31 @@
 import { supabase } from '@/lib/supabase';
 import type {
+  Book,
+  Category,
+  Member,
+  Profile,
   Reservation,
   ReservationWithDetails,
 } from '@/types';
+
+interface ReservationMemberRow extends Member {
+  profile: Profile | Profile[] | null;
+}
+
+interface ReservationBookRow extends Book {
+  category: Category | Category[] | null;
+}
+
+interface ReservationQueryRow extends Reservation {
+  member:
+    | ReservationMemberRow
+    | ReservationMemberRow[]
+    | null;
+  book:
+    | ReservationBookRow
+    | ReservationBookRow[]
+    | null;
+}
 
 const RESERVATION_SELECT = `
   *,
@@ -32,11 +55,11 @@ function unwrapOne<T>(
 }
 
 function mapRow(
-  row: any,
+  row: ReservationQueryRow,
   allPending: Reservation[],
 ): ReservationWithDetails {
-  const member = unwrapOne(row.member) as any;
-  const book = unwrapOne(row.book) as any;
+  const member = unwrapOne(row.member);
+  const book = unwrapOne(row.book);
 
   const bookPending = allPending
     .filter(
@@ -94,7 +117,7 @@ export async function getAllReservations(
 
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as any[];
+  const rows = (data ?? []) as unknown as ReservationQueryRow[];
 
   const plain: Reservation[] = rows.map((r) => ({
     id: r.id,
@@ -122,7 +145,7 @@ export async function getMyReservations(): Promise<
 
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as any[];
+  const rows = (data ?? []) as unknown as ReservationQueryRow[];
 
   const plain: Reservation[] = rows.map((r) => ({
     id: r.id,

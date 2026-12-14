@@ -3,7 +3,6 @@ import { cn } from '@/utils';
 import { canAccessView } from '@/lib/permissions';
 import type {
   NavItem,
-  Profile,
   RoleId,
   ViewId,
 } from '@/types';
