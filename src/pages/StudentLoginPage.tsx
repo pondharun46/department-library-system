@@ -146,9 +146,26 @@ export function StudentLoginPage() {
 
             {/* Password */}
             <div>
-              <label htmlFor="studentLoginPassword" className="label">
-                Password *
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="studentLoginPassword" className="label">
+                  Password *
+                </label>
+
+                <button
+                  type="button"
+                  className="text-xs font-medium text-primary-600 hover:text-primary-800"
+                  onClick={() => {
+                    setError('');
+                    window.location.hash = email.trim()
+                      ? `forgot-password?email=${encodeURIComponent(
+                          email.trim(),
+                        )}`
+                      : 'forgot-password';
+                  }}
+                >
+                  Forgot password?
+                </button>
+              </div>
 
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />

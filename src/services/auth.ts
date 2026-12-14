@@ -132,6 +132,47 @@ export async function signInWithEmail(
     throw validationError;
   }
 }
+/**
+ * Send a password recovery email via Supabase Auth.
+ *
+ * The reset link lands on the app's `#reset-password` hash route (see
+ * App.tsx), mirroring the invitation landing route. Errors are mapped to a
+ * generic message so the response cannot be used to probe whether an
+ * account exists for the supplied email.
+ */
+export async function sendPasswordResetEmail(email: string): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    normalizedEmail,
+    {
+      redirectTo: `${window.location.origin}/#reset-password`,
+    },
+  );
+
+  if (error) {
+    throw new AuthError(
+      'Unable to send the password reset email. Please try again later.',
+      error.name,
+    );
+  }
+}
+
+/**
+ * Set a new password for the currently authenticated user.
+ *
+ * Intended for the recovery session created when the user follows the
+ * password reset email link. Callers are responsible for validating the
+ * password (length limits) before invoking this.
+ */
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await supabase.auth.updateUser({ password });
+
+  if (error) {
+    throw new AuthError(error.message, error.name);
+  }
+}
+
 export async function signOut(): Promise<void> {
   const { error } =
     await supabase.auth.signOut();
