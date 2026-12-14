@@ -5,9 +5,13 @@ import { withSupabase } from "@supabase/server";
 function errorResponse(
   message: string,
   status = 400,
+  rollbackWarning?: string,
 ) {
   return Response.json(
-    { error: message },
+    {
+      error: rollbackWarning ? `${message} ${rollbackWarning}` : message,
+      ...(rollbackWarning ? { partialState: true, rollbackWarning } : {}),
+    },
     { status },
   );
 }
@@ -285,7 +289,8 @@ export default {
            * Roll Auth back if the profile update
            * failed.
            */
-          await ctx.supabaseAdmin.auth.admin
+          const { error: authRollbackError, data: authRollbackData } =
+            await ctx.supabaseAdmin.auth.admin
             .updateUserById(
               profileId,
               {
@@ -295,6 +300,15 @@ export default {
                     : "876000h",
               },
             );
+
+          if (authRollbackError || !authRollbackData.user) {
+            console.error("Auth status rollback failed:", authRollbackError);
+            return errorResponse(
+              "Unable to update the user profile status.",
+              500,
+              "Partial state remains: the Auth ban could not be restored. Review this account before retrying.",
+            );
+          }
 
           return errorResponse(
             "Unable to update the user profile status.",
@@ -325,24 +339,38 @@ export default {
             /*
              * Roll both previous changes back.
              */
-            await ctx.supabaseAdmin
-              .from("profiles")
-              .update({
-                is_active:
-                  targetProfile.is_active,
-              })
-              .eq("id", profileId);
+            const rollbackFailures: string[] = [];
+            try {
+              const { error: profileRollbackError } = await ctx.supabaseAdmin
+                .from("profiles")
+                .update({ is_active: targetProfile.is_active })
+                .eq("id", profileId);
+              if (profileRollbackError) throw profileRollbackError;
+            } catch (rollbackError) {
+              console.error("Profile status rollback failed:", rollbackError);
+              rollbackFailures.push("profile status");
+            }
 
-            await ctx.supabaseAdmin.auth.admin
-              .updateUserById(
-                profileId,
-                {
-                  ban_duration:
-                    targetProfile.is_active
-                      ? "none"
-                      : "876000h",
-                },
+            try {
+              const { error: authRollbackError, data: authRollbackData } =
+                await ctx.supabaseAdmin.auth.admin.updateUserById(profileId, {
+                  ban_duration: targetProfile.is_active ? "none" : "876000h",
+                });
+              if (authRollbackError || !authRollbackData.user) {
+                throw authRollbackError ?? new Error("Auth account not returned");
+              }
+            } catch (rollbackError) {
+              console.error("Auth status rollback failed:", rollbackError);
+              rollbackFailures.push("Auth ban");
+            }
+
+            if (rollbackFailures.length > 0) {
+              return errorResponse(
+                "Unable to update the library membership status.",
+                500,
+                `Partial state remains: rollback failed for ${rollbackFailures.join(" and ")}. Review this account before retrying.`,
               );
+            }
 
             return errorResponse(
               "Unable to update the library membership status.",

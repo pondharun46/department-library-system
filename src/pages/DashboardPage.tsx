@@ -24,6 +24,7 @@ import { formatRelativeTime } from '@/utils';
 import { canAccessView, getRoleLabel } from '@/lib/permissions';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
+import { calendarDaysBetween, localCalendarDate } from '@/services/loans';
 
 import {
   getBooks,
@@ -34,7 +35,16 @@ import {
   getReports,
 } from '@/services';
 
-import type { ViewId } from '@/types';
+import type {
+  BookWithDetails,
+  LoanWithDetails,
+  ProfileWithMember,
+  Reservation,
+  ViewId,
+} from '@/types';
+import type { Fine } from '@/services/fines';
+import type { LabManual } from '@/services/labManuals';
+import type { Report } from '@/types';
 
 type Tone =
   | 'primary'
@@ -45,6 +55,20 @@ type Tone =
 
 interface DashboardPageProps {
   onNavigate: (view: ViewId) => void;
+}
+
+interface DashboardAudit {
+  id: string;
+  action: string | null;
+  entity_type: string | null;
+  created_at: string;
+}
+
+interface DashboardFine extends Fine {
+  fine_amount?: number | string | null;
+  balance?: number | string | null;
+  outstanding_amount?: number | string | null;
+  total_amount?: number | string | null;
 }
 
 interface DashboardData {
@@ -188,16 +212,6 @@ function monthLabels() {
   return result;
 }
 
-function daysBetween(
-  from: Date,
-  to: Date,
-) {
-  return Math.ceil(
-    (to.getTime() - from.getTime()) /
-      86400000,
-  );
-}
-
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -206,16 +220,14 @@ function formatCurrency(value: number) {
   }).format(value);
 }
 
-function getMemberName(loan: any) {
+function getMemberName(loan: LoanWithDetails) {
   return (
     loan?.member?.profile?.full_name ||
-    loan?.member?.profile?.name ||
-    loan?.profile?.full_name ||
     'Unknown member'
   );
 }
 
-function getBookTitle(loan: any) {
+function getBookTitle(loan: LoanWithDetails) {
   return (
     loan?.book_copy?.book?.title ||
     'Unknown book'
@@ -299,28 +311,24 @@ async function loadDashboardData(): Promise<DashboardData> {
    * ---------------------------------------------------------
    */
 
-  const reservations =
+  const reservations: Reservation[] =
     reservationsResult.error
       ? []
-      : reservationsResult.data ?? [];
+      : ((reservationsResult.data ?? []) as unknown as Reservation[]);
 
-  const fines =
+  const fines: DashboardFine[] =
     finesResult.error
       ? []
-      : finesResult.data ?? [];
+      : ((finesResult.data ?? []) as unknown as DashboardFine[]);
 
-  const audits =
+  const audits: DashboardAudit[] =
     auditResult.error
       ? []
-      : auditResult.data ?? [];
+      : ((auditResult.data ?? []) as unknown as DashboardAudit[]);
 
   const now = new Date();
 
-  const today = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-  );
+  const today = localCalendarDate();
 
   const currentMonth = monthKey(now);
 
@@ -331,11 +339,11 @@ async function loadDashboardData(): Promise<DashboardData> {
    */
 
   const copies = books.flatMap(
-    (book: any) => book.copies ?? [],
+    (book: BookWithDetails) => book.copies ?? [],
   );
 
   const available = copies.filter(
-    (copy: any) =>
+    (copy) =>
       copy.status === 'available',
   ).length;
 
@@ -355,7 +363,7 @@ async function loadDashboardData(): Promise<DashboardData> {
    */
 
   const overdueLoans = activeLoans.filter(
-    (loan: any) => {
+    (loan: LoanWithDetails) => {
       if (loan.status === 'overdue') {
         return true;
       }
@@ -364,10 +372,7 @@ async function loadDashboardData(): Promise<DashboardData> {
         return false;
       }
 
-      return (
-        new Date(loan.due_date) <
-        today
-      );
+      return loan.due_date.slice(0, 10) < today;
     },
   );
 
@@ -384,7 +389,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const activeReservations =
     reservations.filter(
-      (reservation: any) => {
+      (reservation: Reservation) => {
         const status = String(
           reservation.status ?? '',
         ).toLowerCase();
@@ -399,7 +404,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const pendingReservations =
     activeReservations.filter(
-      (reservation: any) =>
+      (reservation: Reservation) =>
         String(
           reservation.status ?? '',
         ).toLowerCase() === 'pending',
@@ -417,7 +422,7 @@ async function loadDashboardData(): Promise<DashboardData> {
    */
 
   const activeFines = fines.filter(
-    (fine: any) => {
+    (fine: DashboardFine) => {
       const status = String(
         fine.status ?? '',
       ).toLowerCase();
@@ -435,7 +440,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     activeFines.reduce(
       (
         sum: number,
-        fine: any,
+        fine: DashboardFine,
       ) => {
         const raw =
           fine.amount ??
@@ -485,7 +490,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   const issuedLastSixMonths =
     monthKeys.map((key) =>
       history.filter(
-        (loan: any) => {
+        (loan: LoanWithDetails) => {
           const date = new Date(
             loan.issued_at ??
               loan.created_at,
@@ -501,7 +506,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   const returnedLastSixMonths =
     monthKeys.map((key) =>
       history.filter(
-        (loan: any) => {
+        (loan: LoanWithDetails) => {
           if (!loan.returned_at) {
             return false;
           }
@@ -518,7 +523,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     );
 
   const returned = history.filter(
-    (loan: any) =>
+    (loan: LoanWithDetails) =>
       Boolean(loan.returned_at),
   ).length;
 
@@ -531,9 +536,9 @@ async function loadDashboardData(): Promise<DashboardData> {
   const copyToBook =
     new Map<string, string>();
 
-  books.forEach((book: any) => {
+  books.forEach((book: BookWithDetails) => {
     (book.copies ?? []).forEach(
-      (copy: any) => {
+      (copy) => {
         copyToBook.set(
           copy.id,
           book.title,
@@ -546,7 +551,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     new Map<string, number>();
 
   history.forEach(
-    (loan: any) => {
+    (loan: LoanWithDetails) => {
       const title =
         getBookTitle(loan) ||
         copyToBook.get(
@@ -584,11 +589,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const upcomingReturns =
     activeLoans
-      .map((loan: any) => {
-        const due = new Date(
-          loan.due_date,
-        );
-
+      .map((loan: LoanWithDetails) => {
         return {
           title:
             getBookTitle(loan),
@@ -596,11 +597,10 @@ async function loadDashboardData(): Promise<DashboardData> {
             getMemberName(loan),
           dueDate:
             loan.due_date,
-          daysLeft:
-            daysBetween(
-              today,
-              due,
-            ),
+          daysLeft: calendarDaysBetween(
+            today,
+            loan.due_date.slice(0, 10),
+          ),
         };
       })
       .filter(
@@ -621,11 +621,7 @@ async function loadDashboardData(): Promise<DashboardData> {
    * ---------------------------------------------------------
    */
 
-  const memberRows =
-    members as any[];
-
-  const memberCount =
-    memberRows.length;
+  const memberRows: ProfileWithMember[] = members;
 
   const activeMemberCount =
     memberRows.filter(
@@ -638,7 +634,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     new Set(
       activeLoans
         .map(
-          (loan: any) =>
+          (loan: LoanWithDetails) =>
             loan.member_id,
         )
         .filter(Boolean),
@@ -648,7 +644,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     new Set(
       history
         .map(
-          (loan: any) =>
+          (loan: LoanWithDetails) =>
             loan.member_id,
         )
         .filter(Boolean),
@@ -678,7 +674,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const newReportsThisMonth =
     reports.filter(
-      (report: any) =>
+      (report: Report) =>
         monthKey(
           new Date(
             report.created_at,
@@ -688,7 +684,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const newManualsThisMonth =
     labManuals.filter(
-      (manual: any) =>
+      (manual: LabManual) =>
         monthKey(
           new Date(
             manual.created_at,
@@ -801,7 +797,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   history
     .slice(0, 8)
-    .forEach((loan: any) => {
+    .forEach((loan: LoanWithDetails) => {
       const returnedAt =
         loan.returned_at;
 
@@ -837,7 +833,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   pendingReservations
     .slice(0, 5)
     .forEach(
-      (reservation: any) => {
+      (reservation: Reservation) => {
         recentActivity.push({
           id: `reservation-${reservation.id}`,
           type: 'Reservation',
@@ -853,7 +849,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   audits
     .slice(0, 8)
-    .forEach((audit: any) => {
+    .forEach((audit: DashboardAudit) => {
       recentActivity.push({
         id: `audit-${audit.id}`,
         type: 'Activity',
@@ -874,7 +870,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   reports
     .slice(0, 3)
-    .forEach((report: any) => {
+    .forEach((report: Report) => {
       recentActivity.push({
         id: `report-${report.id}`,
         type: 'Report',
@@ -890,7 +886,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   labManuals
     .slice(0, 3)
-    .forEach((manual: any) => {
+    .forEach((manual: LabManual) => {
       recentActivity.push({
         id: `manual-${manual.id}`,
         type: 'Lab Manual',

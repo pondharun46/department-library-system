@@ -7,96 +7,104 @@ import {
   CheckCircle,
   AlertTriangle,
 } from 'lucide-react';
-
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useAuth } from '@/hooks/useAuth';
-
+import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { getMembers } from '@/services/members';
 import { getBooks } from '@/services/books';
 import {
   getActiveLoans,
   issueBook,
+  renewBook,
   returnBookWithCondition,
+  localCalendarDate,
+  calendarDaysBetween,
 } from '@/services/loans';
-
+import { getLibrarySettings } from '@/services/settings';
+import type { LibrarySettings } from '@/services/settings';
 import type {
   ProfileWithMember,
   BookWithDetails,
   LoanWithDetails,
   BookCopy,
 } from '@/types';
-
 type ReturnCondition =
   | 'good'
   | 'minor_damage'
   | 'major_damage'
   | 'lost';
-
 type ReturnResolution = 'replace' | 'charge';
-
 export function IssueReturnPage() {
   const { profile: currentUser } = useAuth();
-
   const [activeTab, setActiveTab] = useState<'issue' | 'return'>('issue');
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
   const [members, setMembers] = useState<ProfileWithMember[]>([]);
   const [books, setBooks] = useState<BookWithDetails[]>([]);
   const [activeLoans, setActiveLoans] = useState<LoanWithDetails[]>([]);
-
+  const [librarySettings, setLibrarySettings] =
+    useState<LibrarySettings | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
   const [selectedMember, setSelectedMember] =
     useState<ProfileWithMember | null>(null);
-
   const [copySearch, setCopySearch] = useState('');
   const [selectedCopy, setSelectedCopy] = useState<{
     book: BookWithDetails;
     copy: BookCopy;
   } | null>(null);
-
-  const [dueDate, setDueDate] = useState<string>(
-    new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0]
-  );
-
+  const [dueDate, setDueDate] = useState<string>('');
   const [processing, setProcessing] = useState(false);
-
   // Return dialog state
   const [returnLoan, setReturnLoan] =
     useState<LoanWithDetails | null>(null);
-
   const [returnCondition, setReturnCondition] =
     useState<ReturnCondition>('good');
+  const [renewLoan, setRenewLoan] =
+  useState<LoanWithDetails | null>(null);
 
+const [renewDueDate, setRenewDueDate] =
+  useState('');
   const [returnResolution, setReturnResolution] =
     useState<ReturnResolution | null>(null);
-
   // Amount decided manually by the librarian.
   // This is intentionally NOT calculated automatically.
   const [librarianCharge, setLibrarianCharge] = useState('');
-
+  const renewDialogRef = useAccessibleModal(
+    renewLoan !== null,
+    () => {
+      if (!processing) setRenewLoan(null);
+    },
+  );
+  const returnDialogRef = useAccessibleModal(
+    returnLoan !== null,
+    () => {
+      if (!processing) setReturnLoan(null);
+    },
+  );
   const loadData = async () => {
     setLoading(true);
     setError('');
-
     try {
-      const [membersData, booksData, loansData] = await Promise.all([
+      const [
+        membersData,
+        booksData,
+        loansData,
+        settingsData,
+      ] = await Promise.all([
         getMembers(),
         getBooks(),
         getActiveLoans(),
+        getLibrarySettings(),
       ]);
-
       setMembers(membersData.filter((m) => m.member !== null));
       setBooks(booksData);
       setActiveLoans(loansData);
+      setLibrarySettings(settingsData);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -107,16 +115,13 @@ export function IssueReturnPage() {
       setLoading(false);
     }
   };
-
   useEffect(() => {
     void loadData();
   }, []);
 
   const filteredMembers = useMemo(() => {
     if (!memberSearch) return [];
-
     const q = memberSearch.toLowerCase();
-
     return members
       .filter(
         (m) =>
@@ -127,17 +132,13 @@ export function IssueReturnPage() {
       )
       .slice(0, 5);
   }, [members, memberSearch]);
-
   const availableCopies = useMemo(() => {
     if (!copySearch) return [];
-
     const q = copySearch.toLowerCase();
-
     const results: {
       book: BookWithDetails;
       copy: BookCopy;
     }[] = [];
-
     for (const book of books) {
       if (
         book.title.toLowerCase().includes(q) ||
@@ -164,48 +165,44 @@ export function IssueReturnPage() {
         }
       }
     }
-
     return results.slice(0, 5);
   }, [books, copySearch]);
-
   const memberActiveLoansCount = selectedMember
     ? activeLoans.filter(
         (l) => l.member_id === selectedMember.member?.id
       ).length
     : 0;
-
+  const borrowLimit =
+    selectedMember?.member?.membership_type === 'student'
+      ? librarySettings?.student_borrow_limit
+      : selectedMember?.member?.membership_type === 'faculty'
+        ? librarySettings?.faculty_borrow_limit
+        : selectedMember?.member?.max_books ?? 0;
   const isEligible =
-    selectedMember?.member?.is_active &&
-    memberActiveLoansCount <
-      (selectedMember.member?.max_books || 0);
-
+    !!selectedMember?.member?.is_active &&
+    borrowLimit !== undefined &&
+    memberActiveLoansCount < borrowLimit;
   const handleIssue = async (e: FormEvent) => {
     e.preventDefault();
-
     if (!selectedMember?.member || !selectedCopy || !currentUser) {
       return;
     }
-
     setProcessing(true);
     setError('');
     setSuccess('');
-
     try {
       await issueBook(
         selectedMember.member.id,
         selectedCopy.copy.id,
         dueDate
       );
-
       setSuccess(
         `Successfully issued "${selectedCopy.book.title}" to ${selectedMember.full_name}.`
       );
-
       setSelectedMember(null);
       setSelectedCopy(null);
       setMemberSearch('');
       setCopySearch('');
-
       await loadData();
     } catch (cause) {
       setError(
@@ -217,18 +214,39 @@ export function IssueReturnPage() {
       setProcessing(false);
     }
   };
-
   // Open the return dialog.
-  const handleReturn = (loan: LoanWithDetails) => {
-    if (!currentUser) return;
+// Open the return dialog.
+const handleReturn = (loan: LoanWithDetails) => {
+  if (!currentUser) return;
 
-    setReturnLoan(loan);
-    setReturnCondition('good');
-    setReturnResolution(null);
-    setLibrarianCharge('');
-    setError('');
-    setSuccess('');
-  };
+  setReturnLoan(loan);
+  setReturnCondition('good');
+  setReturnResolution(null);
+  setLibrarianCharge('');
+  setError('');
+  setSuccess('');
+};
+
+const handleRenew = (loan: LoanWithDetails) => {
+  if (!currentUser) return;
+
+  const currentDueDate = new Date(
+    `${loan.due_date.slice(0, 10)}T00:00:00`
+  );
+
+  currentDueDate.setDate(currentDueDate.getDate() + 1);
+
+  const nextDueDate = `${currentDueDate.getFullYear()}-${String(
+    currentDueDate.getMonth() + 1
+  ).padStart(2, '0')}-${String(
+    currentDueDate.getDate()
+  ).padStart(2, '0')}`;
+
+  setRenewLoan(loan);
+  setRenewDueDate(nextDueDate);
+  setError('');
+  setSuccess('');
+};
 
   /*
    * The 50% value is ONLY a reference for the librarian.
@@ -243,42 +261,33 @@ export function IssueReturnPage() {
       loan.book_copy.replacement_price ?? 0
     );
   };
-
   const getMinorDamageReference = (
     loan: LoanWithDetails
   ): number => {
     const price = getBookReferencePrice(loan);
-
     return Math.round(price * 0.5 * 100) / 100;
   };
-
   const requiresResolution =
     returnCondition === 'major_damage' ||
     returnCondition === 'lost';
-
   const requiresLibrarianAmount =
     returnCondition === 'minor_damage' ||
     (
       requiresResolution &&
       returnResolution === 'charge'
     );
-
   const enteredChargeAmount = Number(librarianCharge);
-
   const hasValidLibrarianAmount =
     librarianCharge.trim() !== '' &&
     Number.isFinite(enteredChargeAmount) &&
     enteredChargeAmount > 0;
-
   const canConfirmReturn =
     !processing &&
     returnLoan !== null &&
     (!requiresResolution || returnResolution !== null) &&
     (!requiresLibrarianAmount || hasValidLibrarianAmount);
-
   const confirmReturn = async () => {
     if (!returnLoan || !currentUser) return;
-
     if (
       requiresResolution &&
       !returnResolution
@@ -288,7 +297,6 @@ export function IssueReturnPage() {
       );
       return;
     }
-
     if (
       requiresLibrarianAmount &&
       !hasValidLibrarianAmount
@@ -298,22 +306,10 @@ export function IssueReturnPage() {
       );
       return;
     }
-
     setProcessing(true);
     setError('');
     setSuccess('');
-
     try {
-      /*
-       * IMPORTANT:
-       *
-       * The current returnBookWithCondition service only accepts
-       * condition + resolution. The manually entered amount is
-       * therefore not sent yet.
-       *
-       * We will add that parameter in the next step when we modify
-       * src/services/loans.ts and the Supabase return function.
-       */
       const result = await returnBookWithCondition(
         returnLoan.id,
         returnCondition,
@@ -322,18 +318,15 @@ export function IssueReturnPage() {
           ? enteredChargeAmount
           : undefined
       );
-
       const resultRecord =
         result &&
         typeof result === 'object'
           ? (result as Record<string, unknown>)
           : null;
-
       const returnedFineAmount =
         typeof resultRecord?.fine_amount === 'number'
           ? resultRecord.fine_amount
           : 0;
-
       if (returnCondition === 'minor_damage') {
         setSuccess(
           `Book return processed. Librarian-assessed amount: ₹${enteredChargeAmount.toFixed(
@@ -380,12 +373,10 @@ export function IssueReturnPage() {
           'Book return processed successfully.'
         );
       }
-
       setReturnLoan(null);
       setReturnCondition('good');
       setReturnResolution(null);
       setLibrarianCharge('');
-
       await loadData();
     } catch (cause) {
       setError(
@@ -397,7 +388,6 @@ export function IssueReturnPage() {
       setProcessing(false);
     }
   };
-
   if (loading && members.length === 0) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -405,7 +395,6 @@ export function IssueReturnPage() {
       </div>
     );
   }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -413,13 +402,11 @@ export function IssueReturnPage() {
           <h2 className="font-serif text-2xl font-semibold text-primary-900">
             Issue & Return
           </h2>
-
           <p className="mt-1 text-sm text-gray-500">
             Handle book circulation — issue and return transactions.
           </p>
         </div>
       </div>
-
       {error && (
         <Feedback
           tone="error"
@@ -427,7 +414,6 @@ export function IssueReturnPage() {
           onDismiss={() => setError('')}
         />
       )}
-
       {success && (
         <Feedback
           tone="success"
@@ -435,7 +421,6 @@ export function IssueReturnPage() {
           onDismiss={() => setSuccess('')}
         />
       )}
-
       <div className="flex gap-4 border-b border-gray-200">
         <button
           className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
@@ -447,7 +432,6 @@ export function IssueReturnPage() {
         >
           Issue Book
         </button>
-
         <button
           className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
             activeTab === 'return'
@@ -459,7 +443,6 @@ export function IssueReturnPage() {
           Return Book / Active Loans
         </button>
       </div>
-
       {activeTab === 'issue' && (
         <div className="grid gap-6 md:grid-cols-2">
           {/* Member Selection */}
@@ -470,7 +453,6 @@ export function IssueReturnPage() {
                 <UserIcon className="h-5 w-5 text-gray-400" />
               }
             />
-
             <CardBody>
               {!selectedMember ? (
                 <div className="space-y-4">
@@ -478,12 +460,10 @@ export function IssueReturnPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       Search Member
                     </label>
-
                     <div className="relative">
                       <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                         <Search className="h-4 w-4 text-gray-400" />
                       </div>
-
                       <input
                         type="text"
                         className="input pl-10"
@@ -495,7 +475,6 @@ export function IssueReturnPage() {
                       />
                     </div>
                   </div>
-
                   {memberSearch && (
                     <div className="mt-2 divide-y rounded-md border border-gray-200 shadow-sm overflow-hidden">
                       {filteredMembers.length > 0 ? (
@@ -512,12 +491,10 @@ export function IssueReturnPage() {
                               <p className="font-medium text-sm text-primary-900">
                                 {m.full_name}
                               </p>
-
                               <p className="text-xs text-gray-500">
                                 {m.member?.member_code} • {m.email}
                               </p>
                             </div>
-
                             <Badge
                               tone={
                                 m.member?.is_active
@@ -546,12 +523,10 @@ export function IssueReturnPage() {
                       <h4 className="font-medium text-primary-900">
                         {selectedMember.full_name}
                       </h4>
-
                       <p className="text-sm text-gray-600 mb-2">
                         {selectedMember.member?.member_code} •{' '}
                         {selectedMember.member?.membership_type}
                       </p>
-
                       <div className="flex flex-wrap gap-2 text-xs mt-2">
                         <Badge
                           tone={
@@ -564,22 +539,20 @@ export function IssueReturnPage() {
                             ? 'Account Active'
                             : 'Account Inactive'}
                         </Badge>
-
                         <Badge
                           tone={
-                            memberActiveLoansCount >=
-                            (selectedMember.member?.max_books || 0)
+                            borrowLimit !== undefined &&
+                            memberActiveLoansCount >= borrowLimit
                               ? 'error'
                               : 'success'
                           }
                         >
                           {memberActiveLoansCount} /{' '}
-                          {selectedMember.member?.max_books} Books
+                          {borrowLimit ?? '—'} Books
                           Borrowed
                         </Badge>
                       </div>
                     </div>
-
                     <button
                       onClick={() => setSelectedMember(null)}
                       className="text-gray-400 hover:text-gray-600"
@@ -588,11 +561,9 @@ export function IssueReturnPage() {
                       <X className="h-5 w-5" />
                     </button>
                   </div>
-
                   {!isEligible && (
                     <div className="flex items-center gap-2 text-sm text-error-700 bg-error-50 p-3 rounded-md">
                       <AlertTriangle className="h-4 w-4" />
-
                       <span>
                         This member is not eligible to borrow more books.
                       </span>
@@ -602,7 +573,6 @@ export function IssueReturnPage() {
               )}
             </CardBody>
           </Card>
-
           {/* Book Selection */}
           <Card>
             <CardHeader
@@ -611,7 +581,6 @@ export function IssueReturnPage() {
                 <BookOpen className="h-5 w-5 text-gray-400" />
               }
             />
-
             <CardBody>
               {!selectedCopy ? (
                 <div className="space-y-4">
@@ -619,12 +588,10 @@ export function IssueReturnPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       Search Available Copies
                     </label>
-
                     <div className="relative">
                       <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                         <Search className="h-4 w-4 text-gray-400" />
                       </div>
-
                       <input
                         type="text"
                         className="input pl-10"
@@ -637,7 +604,6 @@ export function IssueReturnPage() {
                       />
                     </div>
                   </div>
-
                   {copySearch && (
                     <div className="mt-2 divide-y rounded-md border border-gray-200 shadow-sm overflow-hidden">
                       {availableCopies.length > 0 ? (
@@ -654,12 +620,10 @@ export function IssueReturnPage() {
                               <p className="font-medium text-sm text-primary-900 truncate max-w-[200px]">
                                 {item.book.title}
                               </p>
-
                               <p className="text-xs text-gray-500">
                                 Acc No: {item.copy.accession_number}
                               </p>
                             </div>
-
                             <Badge tone="success">
                               Available
                             </Badge>
@@ -680,21 +644,17 @@ export function IssueReturnPage() {
                       <h4 className="font-medium text-primary-900">
                         {selectedCopy.book.title}
                       </h4>
-
                       <p className="text-sm text-gray-600 mb-2">
                         Accession No:{' '}
                         {selectedCopy.copy.accession_number}
                       </p>
-
                       <div className="flex flex-wrap gap-2 text-xs mt-2">
                         <Badge tone="success">Available</Badge>
-
                         <Badge tone="primary">
                           Condition: {selectedCopy.copy.condition}
                         </Badge>
                       </div>
                     </div>
-
                     <button
                       onClick={() => setSelectedCopy(null)}
                       className="text-gray-400 hover:text-gray-600"
@@ -707,7 +667,6 @@ export function IssueReturnPage() {
               )}
             </CardBody>
           </Card>
-
           {/* Issue Action */}
           <div className="md:col-span-2">
             <Card>
@@ -720,23 +679,23 @@ export function IssueReturnPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       Due Date
                     </label>
+                    <div className="relative max-w-sm">
+                      <input
+                        type="date"
+                        className="input w-full pr-11"
+                        required
+                        min={localCalendarDate()}
 
-                    <input
-                      type="date"
-                      className="input max-w-sm"
-                      required
-                      value={dueDate}
-                      onChange={(e) =>
-                        setDueDate(e.target.value)
-                      }
-                      disabled={
-                        !selectedMember ||
-                        !selectedCopy ||
-                        !isEligible
-                      }
-                    />
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                        disabled={
+                          !selectedMember ||
+                          !selectedCopy ||
+                          !isEligible
+                        }
+                      />
+                    </div>
                   </div>
-
                   <Button
                     type="submit"
                     disabled={
@@ -755,14 +714,12 @@ export function IssueReturnPage() {
           </div>
         </div>
       )}
-
       {activeTab === 'return' && (
         <Card>
           <CardHeader
             title="Active Loans"
             subtitle={`${activeLoans.length} active loans`}
           />
-
           <CardBody className="p-0">
             {activeLoans.length === 0 ? (
               <EmptyState
@@ -785,21 +742,12 @@ export function IssueReturnPage() {
                       </th>
                     </tr>
                   </thead>
-
                   <tbody className="divide-y divide-gray-100">
                     {activeLoans.map((loan) => {
-                      const today = new Date();
-
-                      const todayDate = `${today.getFullYear()}-${String(
-                        today.getMonth() + 1
-                      ).padStart(2, '0')}-${String(
-                        today.getDate()
-                      ).padStart(2, '0')}`;
-
+                      const todayDate = localCalendarDate();
                       const isOverdue =
                         loan.due_date.slice(0, 10) <
                         todayDate;
-
                       return (
                         <tr
                           key={loan.id}
@@ -809,26 +757,21 @@ export function IssueReturnPage() {
                             <p className="font-medium text-primary-900">
                               {loan.book_copy.book?.title}
                             </p>
-
                             <p className="mt-0.5 text-xs text-gray-500">
                               Acc: {loan.book_copy.accession_number}
                             </p>
                           </td>
-
                           <td className="px-5 py-4">
                             <p className="font-medium text-gray-900">
                               {loan.member.profile.full_name}
                             </p>
-
                             <p className="text-xs text-gray-500">
                               {loan.member.member_code}
                             </p>
                           </td>
-
                           <td className="px-5 py-4 text-gray-600">
                             {loan.issued_at.slice(0, 10)}
                           </td>
-
                           <td
                             className={`px-5 py-4 ${
                               isOverdue
@@ -837,22 +780,17 @@ export function IssueReturnPage() {
                             }`}
                           >
                             {loan.due_date.slice(0, 10)}
-
                             {isOverdue && (
                               <p className="text-xs text-error-500 mt-1">
                                 Overdue by{' '}
-                                {Math.floor(
-                                  (new Date().getTime() -
-                                    new Date(
-                                      loan.due_date
-                                    ).getTime()) /
-                                    (1000 * 3600 * 24)
+                                {calendarDaysBetween(
+                                  loan.due_date.slice(0, 10),
+                                  todayDate,
                                 )}{' '}
                                 days
                               </p>
                             )}
                           </td>
-
                           <td className="px-5 py-4">
                             <Badge
                               tone={
@@ -866,17 +804,23 @@ export function IssueReturnPage() {
                                 : 'Active'}
                             </Badge>
                           </td>
-
                           <td className="px-5 py-4 text-right">
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                handleReturn(loan)
-                              }
-                              disabled={processing}
-                            >
-                              Process Return
-                            </Button>
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                size="sm"
+                                onClick={() => handleRenew(loan)}
+                                disabled={processing}
+                              >
+                                Renew
+                              </Button>
+                              <Button
+                                size="sm"
+                                onClick={() => handleReturn(loan)}
+                                disabled={processing}
+                              >
+                                Process Return
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -888,27 +832,172 @@ export function IssueReturnPage() {
           </CardBody>
         </Card>
       )}
+      {/* Renew Book Dialog */}
+{renewLoan && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div
+      ref={renewDialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="renew-loan-dialog-title"
+      tabIndex={-1}
+      className="w-full max-w-md rounded-xl bg-white shadow-xl"
+    >
+      <div className="flex items-start justify-between border-b border-gray-200 p-5">
+        <div>
+          <h3 id="renew-loan-dialog-title" className="text-lg font-semibold text-primary-900">
+            Renew Book
+          </h3>
+          <p className="mt-1 text-sm text-gray-500">
+            {renewLoan.book_copy.book?.title}
+          </p>
+          <p className="text-xs text-gray-500">
+            Accession No: {renewLoan.book_copy.accession_number}
+          </p>
+        </div>
 
+        <button
+          type="button"
+          onClick={() => setRenewLoan(null)}
+          className="text-gray-400 hover:text-gray-600"
+          disabled={processing}
+          aria-label="Close renewal dialog"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="space-y-5 p-5">
+        <div>
+          <label className="block text-sm font-medium text-gray-700">
+            Current Due Date
+          </label>
+          <p className="mt-1 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
+            {renewLoan.due_date.slice(0, 10)}
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700">
+            New Due Date <span className="text-error-600">*</span>
+          </label>
+
+          <input
+            type="date"
+            className="input mt-1"
+            value={renewDueDate}
+            min={(() => {
+              const date = new Date(
+                `${renewLoan.due_date.slice(0, 10)}T00:00:00`
+              );
+              date.setDate(date.getDate() + 1);
+              return `${date.getFullYear()}-${String(
+                date.getMonth() + 1
+              ).padStart(2, '0')}-${String(
+                date.getDate()
+              ).padStart(2, '0')}`;
+            })()}
+            onChange={(e) => setRenewDueDate(e.target.value)}
+            disabled={processing}
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            Select a date after the current due date.
+          </p>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            variant="secondary"
+            onClick={() => setRenewLoan(null)}
+            disabled={processing}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            onClick={async () => {
+              if (!renewLoan || !renewDueDate) return;
+
+              setProcessing(true);
+              setError('');
+              setSuccess('');
+
+              try {
+                const result = await renewBook(
+                  renewLoan.id,
+                  renewDueDate
+                );
+
+                await loadData();
+
+                const resultRecord =
+                  result &&
+                  typeof result === 'object'
+                    ? (result as Record<string, unknown>)
+                    : null;
+
+                const renewalCount =
+                  typeof resultRecord?.renewal_count === 'number'
+                    ? resultRecord.renewal_count
+                    : null;
+
+                const maxRenewals =
+                  typeof resultRecord?.max_renewals === 'number'
+                    ? resultRecord.max_renewals
+                    : librarySettings?.max_renewals ?? null;
+
+                setRenewLoan(null);
+                setRenewDueDate('');
+
+                setSuccess(
+                  renewalCount !== null &&
+                  maxRenewals !== null
+                    ? `Book renewed successfully. New due date: ${renewDueDate} (${renewalCount}/${maxRenewals} renewals used).`
+                    : `Book renewed successfully. New due date: ${renewDueDate}.`
+                );
+              } catch (cause) {
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : 'Failed to renew book.'
+                );
+              } finally {
+                setProcessing(false);
+              }
+            }}
+            disabled={processing || !renewDueDate}
+          >
+            {processing ? 'Renewing...' : 'Confirm Renewal'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  </div>
+)}
       {/* Return Condition Dialog */}
       {returnLoan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="flex w-full max-w-lg max-h-[90vh] flex-col rounded-xl bg-white shadow-xl">
+          <div
+            ref={returnDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="return-loan-dialog-title"
+            tabIndex={-1}
+            className="flex w-full max-w-lg max-h-[90vh] flex-col rounded-xl bg-white shadow-xl"
+          >
             <div className="flex items-start justify-between border-b border-gray-200 p-5">
               <div>
-                <h3 className="text-lg font-semibold text-primary-900">
+                <h3 id="return-loan-dialog-title" className="text-lg font-semibold text-primary-900">
                   Process Book Return
                 </h3>
-
                 <p className="mt-1 text-sm text-gray-500">
                   {returnLoan.book_copy.book?.title}
                 </p>
-
                 <p className="text-xs text-gray-500">
                   Accession No:{' '}
                   {returnLoan.book_copy.accession_number}
                 </p>
               </div>
-
               <button
                 type="button"
                 onClick={() => setReturnLoan(null)}
@@ -919,7 +1008,6 @@ export function IssueReturnPage() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-
             <div className="flex-1 space-y-5 overflow-y-auto p-5">
               {/* Condition */}
               <div>
@@ -927,23 +1015,19 @@ export function IssueReturnPage() {
                   Book Condition{' '}
                   <span className="text-error-600">*</span>
                 </label>
-
                 <select
                   className="input"
                   value={returnCondition}
                   onChange={(e) => {
                     const value =
                       e.target.value as ReturnCondition;
-
                     setReturnCondition(value);
-
                     if (
                       value !== 'major_damage' &&
                       value !== 'lost'
                     ) {
                       setReturnResolution(null);
                     }
-
                     setLibrarianCharge('');
                   }}
                   disabled={processing}
@@ -951,38 +1035,31 @@ export function IssueReturnPage() {
                   <option value="good">
                     Good
                   </option>
-
                   <option value="minor_damage">
                     Minor Damage
                   </option>
-
                   <option value="major_damage">
                     Major Damage
                   </option>
-
                   <option value="lost">
                     Lost
                   </option>
                 </select>
               </div>
-
               {/* GOOD */}
               {returnCondition === 'good' && (
                 <div className="rounded-lg border border-green-200 bg-green-50 p-4">
                   <p className="text-sm font-medium text-green-900">
                     Good condition
                   </p>
-
                   <p className="mt-1 text-sm text-green-800">
                     The book is returned in good condition.
                   </p>
-
                   <p className="mt-2 text-lg font-semibold text-green-900">
                     No condition-related charge
                   </p>
                 </div>
               )}
-
               {/* MINOR DAMAGE */}
               {returnCondition === 'minor_damage' && (
                 <div className="space-y-4">
@@ -990,18 +1067,15 @@ export function IssueReturnPage() {
                     <p className="text-sm font-semibold text-yellow-900">
                       Minor Damage
                     </p>
-
                     <p className="mt-1 text-sm text-yellow-800">
                       The librarian decides the actual amount to
                       charge.
                     </p>
-
                     <div className="mt-3 space-y-1">
                       <div className="flex justify-between text-sm">
                         <span className="text-yellow-800">
                           Book reference price
                         </span>
-
                         <span className="font-medium text-yellow-900">
                           ₹
                           {getBookReferencePrice(
@@ -1009,12 +1083,10 @@ export function IssueReturnPage() {
                           ).toFixed(2)}
                         </span>
                       </div>
-
                       <div className="flex justify-between text-sm">
                         <span className="text-yellow-800">
                           50% reference amount
                         </span>
-
                         <span className="font-medium text-yellow-900">
                           ₹
                           {getMinorDamageReference(
@@ -1023,24 +1095,20 @@ export function IssueReturnPage() {
                         </span>
                       </div>
                     </div>
-
                     <p className="mt-3 text-xs text-yellow-700">
                       The 50% amount is only a reference. The
                       system will not automatically charge it.
                     </p>
                   </div>
-
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">
                       Amount decided by Librarian{' '}
                       <span className="text-error-600">*</span>
                     </label>
-
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
                         ₹
                       </span>
-
                       <input
                         type="number"
                         min="0"
@@ -1056,7 +1124,6 @@ export function IssueReturnPage() {
                         disabled={processing}
                       />
                     </div>
-
                     <p className="mt-1 text-xs text-gray-500">
                       Enter the actual amount decided after
                       inspecting the damage.
@@ -1064,7 +1131,6 @@ export function IssueReturnPage() {
                   </div>
                 </div>
               )}
-
               {/* MAJOR DAMAGE / LOST */}
               {requiresResolution && (
                 <div className="space-y-4">
@@ -1074,23 +1140,19 @@ export function IssueReturnPage() {
                         ? 'Lost Book'
                         : 'Major Damage'}
                     </p>
-
                     <p className="mt-1 text-sm text-red-800">
                       Choose how the issue will be resolved.
                     </p>
-
                     <p className="mt-2 text-xs text-red-700">
                       The system will not automatically calculate
                       a replacement charge.
                     </p>
                   </div>
-
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">
                       Resolution{' '}
                       <span className="text-error-600">*</span>
                     </label>
-
                     <div className="grid grid-cols-2 gap-3">
                       {/* REPLACE */}
                       <button
@@ -1109,16 +1171,13 @@ export function IssueReturnPage() {
                         <p className="font-medium text-gray-900">
                           Replace Book
                         </p>
-
                         <p className="mt-1 text-xs text-gray-500">
                           Student provides a replacement.
                         </p>
-
                         <p className="mt-2 font-semibold text-gray-900">
                           No automatic charge
                         </p>
                       </button>
-
                       {/* CHARGE */}
                       <button
                         type="button"
@@ -1135,36 +1194,30 @@ export function IssueReturnPage() {
                         <p className="font-medium text-gray-900">
                           Charge Student
                         </p>
-
                         <p className="mt-1 text-xs text-gray-500">
                           Librarian decides the amount.
                         </p>
-
                         <p className="mt-2 font-semibold text-gray-900">
                           Manual amount
                         </p>
                       </button>
                     </div>
                   </div>
-
                   {/* REPLACEMENT */}
                   {returnResolution === 'replace' && (
                     <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
                       <p className="text-sm font-semibold text-blue-900">
                         Replacement required
                       </p>
-
                       <p className="mt-1 text-sm text-blue-800">
                         The student must provide the replacement
                         book. The librarian should verify the
                         replacement before completing the return.
                       </p>
-
                       <div className="mt-3 rounded-md bg-white p-3 border border-blue-100">
                         <p className="text-sm font-medium text-gray-900">
                           Replacement received
                         </p>
-
                         <p className="mt-1 text-xs text-gray-500">
                           Replacement verification will be handled
                           when we complete the replacement workflow.
@@ -1172,7 +1225,6 @@ export function IssueReturnPage() {
                       </div>
                     </div>
                   )}
-
                   {/* CHARGE */}
                   {returnResolution === 'charge' && (
                     <div className="space-y-3">
@@ -1181,12 +1233,10 @@ export function IssueReturnPage() {
                           Amount decided by Librarian{' '}
                           <span className="text-error-600">*</span>
                         </label>
-
                         <div className="relative">
                           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
                             ₹
                           </span>
-
                           <input
                             type="number"
                             min="0"
@@ -1203,7 +1253,6 @@ export function IssueReturnPage() {
                           />
                         </div>
                       </div>
-
                       <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
                         <p className="text-xs text-gray-600">
                           This amount is determined by the
@@ -1215,19 +1264,16 @@ export function IssueReturnPage() {
                   )}
                 </div>
               )}
-
               {/* RETURN SUMMARY */}
               <div className="rounded-lg bg-gray-50 p-4">
                 <p className="text-sm font-medium text-gray-900">
                   Return Summary
                 </p>
-
                 <div className="mt-3 space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600">
                       Condition
                     </span>
-
                     <span className="font-medium text-gray-900">
                       {returnCondition === 'good'
                         ? 'Good'
@@ -1238,13 +1284,11 @@ export function IssueReturnPage() {
                         : 'Lost'}
                     </span>
                   </div>
-
                   {returnResolution && (
                     <div className="flex justify-between">
                       <span className="text-gray-600">
                         Resolution
                       </span>
-
                       <span className="font-medium text-gray-900">
                         {returnResolution === 'replace'
                           ? 'Replace'
@@ -1252,7 +1296,6 @@ export function IssueReturnPage() {
                       </span>
                     </div>
                   )}
-
                   {(returnCondition === 'minor_damage' ||
                     (
                       requiresResolution &&
@@ -1263,7 +1306,6 @@ export function IssueReturnPage() {
                         <span className="text-gray-600">
                           Librarian-assessed amount
                         </span>
-
                         <span className="font-semibold text-gray-900">
                           ₹
                           {enteredChargeAmount.toFixed(2)}
@@ -1271,14 +1313,12 @@ export function IssueReturnPage() {
                       </div>
                     )}
                 </div>
-
                 <p className="mt-3 text-xs text-gray-500">
                   Any overdue fine is handled separately and is
                   not included in the condition amount.
                 </p>
               </div>
             </div>
-
             <div className="flex shrink-0 justify-end gap-3 border-t border-gray-200 bg-white p-5">
               <Button
                 type="button"
@@ -1292,7 +1332,6 @@ export function IssueReturnPage() {
               >
                 Cancel
               </Button>
-
               <Button
                 type="button"
                 onClick={() => void confirmReturn()}
@@ -1308,7 +1347,6 @@ export function IssueReturnPage() {
     </div>
   );
 }
-
 function Feedback({
   tone,
   message,
@@ -1328,7 +1366,6 @@ function Feedback({
       role="status"
     >
       <span>{message}</span>
-
       <button
         type="button"
         onClick={onDismiss}

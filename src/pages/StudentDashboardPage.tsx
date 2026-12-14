@@ -3,14 +3,12 @@ import {
   BookOpen,
   CalendarDays,
   CircleDollarSign,
-  Library,
-  LogOut,
   User,
 } from 'lucide-react';
 
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
-import { signOut } from '@/services/auth';
+import { getLocalCalendarDate, signOut } from '@/services/auth';
 import { Spinner } from '@/components/ui/Spinner';
 
 import type { ViewId } from '@/types';
@@ -79,7 +77,7 @@ export function StudentDashboardPage({
           await supabase
             .from('members')
             .select(
-              'id, member_code, membership_type, max_books, membership_date, expiry_date, is_active'
+            'id, member_code, membership_type, max_books, membership_date, expiry_date, is_active'
             )
             .eq('profile_id', profile.id)
             .maybeSingle();
@@ -88,27 +86,17 @@ export function StudentDashboardPage({
           throw memberError;
         }
 
-        setMembership(
-          memberData as Membership | null
-        );
-
-        /*
-         * A student without a membership cannot have library loans
-         * through the student portal.
-         */
-        if (!memberData) {
-          setStats({
-            issuedBooks: 0,
-            overdueBooks: 0,
-            outstandingFine: 0,
+        if (!memberData || memberData.is_active !== true) {
+          await signOut().catch((signOutError) => {
+            console.error('[student-dashboard] Unable to sign out inactive membership:', signOutError);
           });
-
+          window.location.replace('/student-login');
           return;
         }
 
-        const today = new Date()
-          .toISOString()
-          .split('T')[0];
+        setMembership(memberData as Membership);
+
+        const today = getLocalCalendarDate();
 
         const {
           data: loans,
@@ -135,7 +123,7 @@ export function StudentDashboardPage({
         const overdueLoans =
           activeLoans.filter(
             (loan) =>
-              loan.due_date < today
+              loan.due_date.slice(0, 10) < today
           );
 
         const {
@@ -196,12 +184,6 @@ export function StudentDashboardPage({
 
     void loadDashboard();
   }, [profile]);
-
-  async function handleLogout() {
-    await signOut();
-    window.location.href =
-      '/student-login';
-  }
 
   if (loading) {
     return (

@@ -37,6 +37,66 @@ function expectedMembershipType(
   return role;
 }
 
+export function getLocalCalendarDate(): string {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+/** Validate the complete application account, including its library membership. */
+export async function validateActiveAccount(
+  userId: string,
+): Promise<Profile> {
+  const profile = await fetchProfile(userId);
+
+  if (!profile) {
+    throw new AuthError(
+      'Your account has no profile. Please contact an administrator.',
+    );
+  }
+
+  if (!profile.is_active) {
+    throw new AuthError(
+      'Your account has been deactivated. Please contact an administrator.',
+    );
+  }
+
+  if (!isValidRole(profile.role)) {
+    throw new AuthError(
+      'Your account has an invalid role. Please contact an administrator.',
+    );
+  }
+
+  // The system Administrator predates library memberships.
+  if (profile.role === 'admin') return profile;
+
+  const membership = await fetchActiveMembership(profile.id);
+  if (!membership) {
+    throw new AuthError(
+      'Your account does not have an active library membership. Please contact an administrator.',
+    );
+  }
+
+  if (
+    membership.membership_type !== expectedMembershipType(profile.role) ||
+    membership.max_books !== expectedMaxBooks(profile.role)
+  ) {
+    throw new AuthError(
+      'Your library membership is not configured correctly. Please contact an administrator.',
+    );
+  }
+
+  if (
+    membership.expiry_date &&
+    membership.expiry_date < getLocalCalendarDate()
+  ) {
+    throw new AuthError(
+      'Your library membership has expired. Please contact an administrator.',
+    );
+  }
+
+  return profile;
+}
+
 export async function signInWithEmail(
   email: string,
   password: string,
@@ -62,90 +122,16 @@ export async function signInWithEmail(
     );
   }
 
-  const profile = await fetchProfile(data.user.id);
-
-  if (!profile) {
-    await supabase.auth.signOut();
-
-    throw new AuthError(
-      'Your account has no profile. Please contact an administrator.',
-    );
+  try {
+    return await validateActiveAccount(data.user.id);
+  } catch (validationError) {
+    // A session was created by Auth; clear it for all validation and lookup failures.
+    await supabase.auth.signOut().catch((signOutError) => {
+      console.error('[auth] Unable to clear rejected sign-in session:', signOutError);
+    });
+    throw validationError;
   }
-
-  if (!profile.is_active) {
-    await supabase.auth.signOut();
-
-    throw new AuthError(
-      'Your account has been deactivated. Please contact an administrator.',
-    );
-  }
-
-  if (!isValidRole(profile.role)) {
-    await supabase.auth.signOut();
-
-    throw new AuthError(
-      'Your account has an invalid role. Please contact an administrator.',
-    );
-  }
-
-  /*
-   * Every account that can use the library system must
-   * have a valid active library membership.
-   *
-   * The sole Administrator is the only exception because
-   * the existing Administrator was created outside the
-   * new Add Member flow.
-   */
-  if (profile.role !== 'admin') {
-    const membership =
-      await fetchActiveMembership(profile.id);
-
-    if (!membership) {
-      await supabase.auth.signOut();
-
-      throw new AuthError(
-        'Your account does not have an active library membership. Please contact an administrator.',
-      );
-    }
-
-    const expectedType =
-      expectedMembershipType(profile.role);
-
-    const expectedBooks =
-      expectedMaxBooks(profile.role);
-
-    if (
-      membership.membership_type !== expectedType ||
-      membership.max_books !== expectedBooks
-    ) {
-      await supabase.auth.signOut();
-
-      throw new AuthError(
-        'Your library membership is not configured correctly. Please contact an administrator.',
-      );
-    }
-
-    if (membership.expiry_date) {
-      const expiryDate = new Date(
-        membership.expiry_date,
-      );
-
-      if (
-        !Number.isNaN(expiryDate.getTime()) &&
-        expiryDate < new Date()
-      ) {
-        await supabase.auth.signOut();
-
-        throw new AuthError(
-          'Your library membership has expired. Please contact an administrator.',
-        );
-      }
-    }
-  }
-
-  return profile;
 }
-
 export async function signOut(): Promise<void> {
   const { error } =
     await supabase.auth.signOut();
@@ -264,60 +250,6 @@ export class AuthError extends Error {
     Object.setPrototypeOf(
       this,
       AuthError.prototype,
-    );
-  }
-}
-
-/*
- * Legacy public student registration.
- *
- * This function is kept temporarily so existing imports
- * do not break while the new Administrator-controlled
- * provisioning flow is being tested.
- *
- * It should NOT be used by the new Member Module.
- */
-export interface StudentRegistrationInput {
-  fullName: string;
-  email: string;
-  password: string;
-  registerNumber: string;
-  department: string;
-  year: number;
-  section: string;
-}
-
-export async function registerStudent(
-  input: StudentRegistrationInput,
-): Promise<void> {
-  const { data, error } =
-    await supabase.auth.signUp({
-      email: input.email.trim().toLowerCase(),
-      password: input.password,
-      options: {
-        data: {
-          full_name: input.fullName.trim(),
-          register_number:
-            input.registerNumber.trim(),
-          department:
-            input.department.trim(),
-          year: String(input.year),
-          section: input.section.trim(),
-          role: 'student',
-        },
-      },
-    });
-
-  if (error) {
-    throw new AuthError(
-      error.message,
-      error.name,
-    );
-  }
-
-  if (!data.user) {
-    throw new AuthError(
-      'Registration failed. No user was created.',
     );
   }
 }

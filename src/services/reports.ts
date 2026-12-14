@@ -101,6 +101,23 @@ export async function updateReport(
 export async function deleteReport(
   id: string,
 ): Promise<void> {
+  const { data: attachments, error: attachmentsError } = await supabase
+    .from(REPORT_FILES_TABLE)
+    .select('id')
+    .eq('report_id', id);
+
+  if (attachmentsError) {
+    throw new Error(
+      `Unable to verify report attachments before deletion: ${attachmentsError.message}`,
+    );
+  }
+
+  if (attachments?.length) {
+    throw new Error(
+      'The report still has attachment records. Delete or recover every attachment before deleting the report.',
+    );
+  }
+
   const { error } = await supabase
     .from('reports')
     .delete()
@@ -286,15 +303,15 @@ export async function uploadReportFile(
 
     return data;
   } catch (error) {
-    await deleteReportPdf(
-      uploadedFile.file_path,
-    ).catch((cleanupError) => {
-      console.error(
-        'Failed to clean up uploaded report PDF:',
-        cleanupError,
+    try {
+      await deleteReportPdf(uploadedFile.file_path);
+    } catch (cleanupError) {
+      const originalMessage = error instanceof Error ? error.message : String(error);
+      const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+      throw new Error(
+        `Report metadata was not saved. The uploaded file remains at "${uploadedFile.file_path}" because cleanup also failed: ${cleanupMessage}. Original error: ${originalMessage}`,
       );
-    });
-
+    }
     throw error;
   }
 }
@@ -306,15 +323,71 @@ export async function deleteReportFile(
   fileId: string,
   filePath: string,
 ): Promise<void> {
-  await deleteReportPdf(filePath);
+  const { data: metadata, error: lookupError } = await supabase
+    .from(REPORT_FILES_TABLE)
+    .select('*')
+    .eq('id', fileId)
+    .maybeSingle();
 
-  const { error } = await supabase
+  if (lookupError) {
+    throw lookupError;
+  }
+
+  if (!metadata) {
+    try {
+      await deleteReportPdf(filePath);
+      return;
+    } catch (storageError) {
+      const message = storageError instanceof Error ? storageError.message : String(storageError);
+      throw new Error(
+        `Attachment metadata is already missing and Storage cleanup failed for "${filePath}": ${message}. Retry cleanup for this path.`,
+      );
+    }
+  }
+
+  if (metadata.file_path !== filePath) {
+    throw new Error(
+      'The attachment path changed while this view was open. Refresh the report list and retry.',
+    );
+  }
+
+  const { data: deletedRows, error: deleteError } = await supabase
     .from(REPORT_FILES_TABLE)
     .delete()
-    .eq('id', fileId);
+    .eq('id', fileId)
+    .select('id');
 
-  if (error) {
-    throw error;
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  if (!deletedRows?.length) {
+    throw new Error('The attachment record was not deleted. Refresh and retry.');
+  }
+
+  try {
+    await deleteReportPdf(metadata.file_path);
+  } catch (storageError) {
+    try {
+      const { error: restoreError } = await supabase
+        .from(REPORT_FILES_TABLE)
+        .insert(metadata);
+
+      if (restoreError) {
+        throw restoreError;
+      }
+    } catch (restoreError) {
+      const storageMessage = storageError instanceof Error ? storageError.message : String(storageError);
+      const restoreMessage = restoreError instanceof Error ? restoreError.message : String(restoreError);
+      throw new Error(
+        `Storage deletion failed for "${metadata.file_path}" and its attachment record could not be restored. The file may be unreferenced; retry after reviewing both systems. Storage error: ${storageMessage}. Restore error: ${restoreMessage}`,
+      );
+    }
+
+    const storageMessage = storageError instanceof Error ? storageError.message : String(storageError);
+    throw new Error(
+      `Storage deletion failed for "${metadata.file_path}". Its attachment record was restored; retry deletion after checking Storage. ${storageMessage}`,
+    );
   }
 }
 
@@ -335,6 +408,7 @@ export async function replaceReportFile(
     file,
   );
 
+  let updatedFile: ReportFile;
   try {
     const { data, error } = await supabase
       .from(REPORT_FILES_TABLE)
@@ -352,31 +426,30 @@ export async function replaceReportFile(
       throw error;
     }
 
-    if (
-      oldFilePath.trim() &&
-      oldFilePath !== uploadedFile.file_path
-    ) {
-      try {
-        await deleteReportPdf(oldFilePath);
-      } catch (cleanupError) {
-        console.error(
-          'Failed to delete the previous report PDF:',
-          cleanupError,
-        );
-      }
-    }
-
-    return data;
+    updatedFile = data;
   } catch (error) {
-    await deleteReportPdf(
-      uploadedFile.file_path,
-    ).catch((cleanupError) => {
-      console.error(
-        'Failed to clean up replacement PDF:',
-        cleanupError,
+    try {
+      await deleteReportPdf(uploadedFile.file_path);
+    } catch (cleanupError) {
+      const updateMessage = error instanceof Error ? error.message : String(error);
+      const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+      throw new Error(
+        `Report metadata was not updated. The replacement file remains at "${uploadedFile.file_path}" because cleanup failed: ${cleanupMessage}. Original error: ${updateMessage}`,
       );
-    });
-
+    }
     throw error;
   }
+
+  if (oldFilePath.trim() && oldFilePath !== uploadedFile.file_path) {
+    try {
+      await deleteReportPdf(oldFilePath);
+    } catch (cleanupError) {
+      const message = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+      throw new Error(
+        `Replacement succeeded and the new attachment is active, but the previous file remains at "${oldFilePath}". Retry cleanup. ${message}`,
+      );
+    }
+  }
+
+  return updatedFile;
 }

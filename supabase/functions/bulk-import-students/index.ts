@@ -1,8 +1,11 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
+import { buildInvitationLandingLink, getInvitationRedirectTo } from "../_shared/invitation-link.ts";
 
 const STUDENT_EMAIL_REGEX =
   /^9536[0-9]{2}244[0-9]{3}@ritrjpm\.ac\.in$/;
+
+const MAX_BATCH_SIZE = 25;
 
 interface BulkStudentInput {
   fullName?: unknown;
@@ -30,8 +33,126 @@ interface BulkStudentImportRowResult {
   registerNumber: string;
   userId?: string;
   memberId?: string;
-  initialPassword?: string;
+  invitationLink?: string;
+  cleanupStatus?: "rolled_back" | "cleanup_warning";
+  cleanupWarning?: string;
   error?: string;
+}
+
+interface RollbackResult {
+  complete: boolean;
+  failedSteps: string[];
+}
+
+async function rollbackProvisionedStudent(
+  supabaseAdmin: {
+    from: (table: string) => {
+      delete: () => {
+        eq: (
+          column: string,
+          value: string,
+        ) => PromiseLike<{ error: { message: string } | null }>;
+      };
+    };
+    auth: {
+      admin: {
+        deleteUser: (
+          id: string,
+        ) => PromiseLike<{ error: { message: string } | null }>;
+      };
+    };
+  },
+  rowNumber: number,
+  ids: {
+    memberId: string | null;
+    profileId: string | null;
+    userId: string | null;
+  },
+): Promise<RollbackResult> {
+  const failedSteps: string[] = [];
+
+  if (ids.memberId || ids.profileId) {
+    try {
+      const { error: memberDeleteError } = ids.memberId
+        ? await supabaseAdmin
+            .from("members")
+            .delete()
+            .eq("id", ids.memberId)
+        : await supabaseAdmin
+            .from("members")
+            .delete()
+            .eq("profile_id", ids.profileId as string);
+
+      if (memberDeleteError) {
+        console.error(
+          `Row ${rowNumber}: member rollback failed:`,
+          memberDeleteError.message,
+        );
+        failedSteps.push("member");
+      }
+    } catch (cleanupError) {
+      console.error(
+        `Row ${rowNumber}: member rollback threw:`,
+        cleanupError instanceof Error
+          ? cleanupError.message
+          : "Unknown error",
+      );
+      failedSteps.push("member");
+    }
+  }
+
+  if (ids.profileId) {
+    try {
+      const { error: profileDeleteError } = await supabaseAdmin
+        .from("profiles")
+        .delete()
+        .eq("id", ids.profileId);
+
+      if (profileDeleteError) {
+        console.error(
+          `Row ${rowNumber}: profile rollback failed:`,
+          profileDeleteError.message,
+        );
+        failedSteps.push("profile");
+      }
+    } catch (cleanupError) {
+      console.error(
+        `Row ${rowNumber}: profile rollback threw:`,
+        cleanupError instanceof Error
+          ? cleanupError.message
+          : "Unknown error",
+      );
+      failedSteps.push("profile");
+    }
+  }
+
+  if (ids.userId) {
+    try {
+      const { error: authDeleteError } =
+        await supabaseAdmin.auth.admin.deleteUser(ids.userId);
+
+      if (authDeleteError) {
+        console.error(
+          `Row ${rowNumber}: Auth user rollback failed:`,
+          authDeleteError.message,
+        );
+        failedSteps.push("auth");
+      }
+    } catch (cleanupError) {
+      console.error(
+        `Row ${rowNumber}: Auth user rollback threw:`,
+        cleanupError instanceof Error
+          ? cleanupError.message
+          : "Unknown error",
+      );
+      failedSteps.push("auth");
+    }
+  }
+
+  return {
+    complete: failedSteps.length === 0,
+    failedSteps,
+  };
 }
 
 function errorResponse(
@@ -266,6 +387,16 @@ export default {
         ) {
           return errorResponse(
             "At least one student row is required.",
+            400,
+          );
+        }
+
+        if (
+          body.students.length > MAX_BATCH_SIZE
+        ) {
+          return errorResponse(
+            `A maximum of ${MAX_BATCH_SIZE} students can be imported per request. Split larger imports into smaller batches.`,
+            400,
           );
         }
 
@@ -417,6 +548,10 @@ export default {
               student.registerNumber,
           );
 
+        const normalizedEmailFilter = emails
+          .map((email) => `email.ilike.${email}`)
+          .join(",");
+
         const {
           data: existingEmailProfiles,
           error: existingEmailError,
@@ -425,15 +560,12 @@ export default {
           .select(
             "id, email, register_number",
           )
-          .in(
-            "email",
-            emails,
-          );
+          .or(normalizedEmailFilter);
 
         if (existingEmailError) {
           console.error(
             "Existing email check failed:",
-            existingEmailError,
+            existingEmailError.message,
           );
 
           return errorResponse(
@@ -485,7 +617,7 @@ export default {
         if (existingRegisterError) {
           console.error(
             "Existing register check failed:",
-            existingRegisterError,
+            existingRegisterError.message,
           );
 
           return errorResponse(
@@ -504,14 +636,16 @@ export default {
               existingRegisterProfiles
                 .map(
                   (profile) =>
-                    profile.register_number,
+                    profile.register_number?.trim() ??
+                    null,
                 )
                 .filter(
                   (
                     value,
                   ): value is string =>
                     typeof value ===
-                    "string",
+                      "string" &&
+                    value.length > 0,
                 ),
             );
 
@@ -527,9 +661,75 @@ export default {
           );
         }
 
+        const {
+          data: existingMemberRecords,
+          error: existingMemberError,
+        } = await ctx.supabaseAdmin
+          .from("members")
+          .select("id, member_code")
+          .in("member_code", registerNumbers);
+
+        if (existingMemberError) {
+          console.error(
+            "Existing member code check failed:",
+            existingMemberError.message,
+          );
+
+          return errorResponse(
+            "Unable to check existing library Member IDs.",
+            500,
+          );
+        }
+
+        if (
+          existingMemberRecords &&
+          existingMemberRecords.length > 0
+        ) {
+          const existingMemberCodes = new Set(
+            existingMemberRecords
+              .map((member) =>
+                typeof member.member_code === "string"
+                  ? member.member_code.trim()
+                  : null,
+              )
+              .filter(
+                (value): value is string =>
+                  typeof value === "string" &&
+                  value.length > 0,
+              ),
+          );
+
+          return errorResponse(
+            `Import rejected because one or more Member IDs already exist: ${registerNumbers
+              .filter((registerNumber) =>
+                existingMemberCodes.has(registerNumber),
+              )
+              .join(", ")}`,
+            409,
+          );
+        }
+
         /*
          * -------------------------------------------------------
-         * 6. Create each student
+         * 6. Validate the optional invitation redirect.
+         * No SMTP or third-party email provider is required.
+         * -------------------------------------------------------
+         */
+
+        let invitationRedirectTo: string | undefined;
+        try {
+          invitationRedirectTo = getInvitationRedirectTo();
+        } catch (configurationError) {
+          console.error("Invitation redirect configuration is invalid:", configurationError);
+          return errorResponse(
+            "The invitation redirect URL is not configured correctly. Ask the system administrator to check the Supabase Auth Site URL.",
+            503,
+          );
+        }
+
+        /*
+         * -------------------------------------------------------
+         * 7. Create each student
          * -------------------------------------------------------
          */
 
@@ -556,52 +756,66 @@ export default {
             | string
             | null = null;
 
+          let createdMemberId:
+            | string
+            | null = null;
+
           try {
             /*
-             * Create Supabase Auth user.
-             *
-             * Password is intentionally returned only in
-             * this response and is NEVER stored in profiles
-             * or members.
+             * Generate a single-use invitation link. No email is sent.
+             * The active Administrator receives the link and must share it
+             * privately with this student.
              */
 
             const {
-              data: authData,
-              error: authError,
-            } =
-              await ctx.supabaseAdmin.auth.admin.createUser(
+              data: invitationData,
+              error: invitationError,
+            } = await ctx.supabaseAdmin.auth.admin.generateLink({
+              type: "invite",
+              email: student.email,
+              options: {
+                data: {
+                  full_name: student.fullName,
+                },
+                ...(invitationRedirectTo ? { redirectTo: invitationRedirectTo } : {}),
+              },
+            });
+
+            if (
+              invitationError ||
+              !invitationData?.user ||
+              !invitationData.properties?.hashed_token
+            ) {
+              if (invitationData?.user?.id) {
+                createdUserId = invitationData.user.id;
+              }
+              throw new Error(
+                "Unable to prepare the account invitation. Check the email address and try again.",
+              );
+            }
+
+            createdUserId = invitationData.user.id;
+            const invitationLink = buildInvitationLandingLink(
+              invitationRedirectTo ?? invitationData.properties.redirect_to,
+              invitationData.properties.hashed_token,
+            );
+
+            const { data: updatedAuthData, error: onboardingFlagError } =
+              await ctx.supabaseAdmin.auth.admin.updateUserById(
+                createdUserId,
                 {
-                  email:
-                    student.email,
-                  password: "123",
-                  email_confirm: true,
-                  user_metadata: {
-                    full_name:
-                      student.fullName,
-                    role: "student",
-                    register_number:
-                      student.registerNumber,
-                    department:
-                      student.department,
-                    year: student.year,
-                    section:
-                      student.section,
+                  app_metadata: {
+                    ...(invitationData.user.app_metadata ?? {}),
+                    needs_password_setup: true,
                   },
                 },
               );
 
-            if (
-              authError ||
-              !authData.user
-            ) {
+            if (onboardingFlagError || !updatedAuthData.user) {
               throw new Error(
-                authError?.message ??
-                  "Unable to create authentication account.",
+                "Unable to prepare the invited account. Please retry this row.",
               );
             }
-
-            createdUserId =
-              authData.user.id;
 
             /*
              * Create profile.
@@ -692,6 +906,8 @@ export default {
               );
             }
 
+            createdMemberId = memberData.id;
+
             results.push({
               rowNumber,
               success: true,
@@ -705,47 +921,36 @@ export default {
                 createdUserId,
               memberId:
                 memberData.id,
-              initialPassword:
-                "123",
+              invitationLink,
             });
           } catch (cause) {
+            const errorMessage =
+              cause instanceof Error
+                ? cause.message
+                : "Unable to create student.";
+
             console.error(
-              `Bulk import failed for row ${rowNumber}:`,
-              cause,
+              `Bulk import failed for row ${rowNumber}: ${errorMessage}`,
             );
 
             /*
-             * Roll back membership/profile/auth
-             * when a later step fails.
+             * Roll back membership, profile, and Auth independently so a
+             * failure in one cleanup step does not prevent subsequent cleanup
+             * or discard earlier successful rows.
              */
+            const rollback = await rollbackProvisionedStudent(
+              ctx.supabaseAdmin,
+              rowNumber,
+              {
+                memberId: createdMemberId,
+                profileId: createdProfileId,
+                userId: createdUserId,
+              },
+            );
 
-            if (
-              createdProfileId
-            ) {
-              await ctx.supabaseAdmin
-                .from("members")
-                .delete()
-                .eq(
-                  "profile_id",
-                  createdProfileId,
-                );
-
-              await ctx.supabaseAdmin
-                .from("profiles")
-                .delete()
-                .eq(
-                  "id",
-                  createdProfileId,
-                );
-            }
-
-            if (
-              createdUserId
-            ) {
-              await ctx.supabaseAdmin.auth.admin.deleteUser(
-                createdUserId,
-              );
-            }
+            const cleanupWarning = rollback.complete
+              ? undefined
+              : `Cleanup incomplete for ${rollback.failedSteps.join(", ")}. Administrator verification is required before retrying this student.`;
 
             results.push({
               rowNumber,
@@ -756,17 +961,20 @@ export default {
                 student.email,
               registerNumber:
                 student.registerNumber,
-              error:
-                cause instanceof Error
-                  ? cause.message
-                  : "Unable to create student.",
+              cleanupStatus: rollback.complete
+                ? "rolled_back"
+                : "cleanup_warning",
+              ...(cleanupWarning ? { cleanupWarning } : {}),
+              error: cleanupWarning
+                ? `${errorMessage} (${cleanupWarning})`
+                : errorMessage,
             });
           }
         }
 
         /*
          * -------------------------------------------------------
-         * 7. Return result report
+         * 7. Return result report with private invitation links
          * -------------------------------------------------------
          */
 

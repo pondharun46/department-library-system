@@ -24,6 +24,7 @@ import {
   deleteLabManual,
   uploadLabManualPdf,
   deleteLabManualPdf,
+  deleteLabManualPdfAndClearMetadata,
   getLabManualPdfUrl,
   uploadMasterRecordPdf,
   uploadStudentRecordPdf,
@@ -264,6 +265,7 @@ export function LabManualPage() {
       return;
     }
 
+    let cleanupWarning = '';
     try {
       setUploadingPdfId(manual.id);
       setError(null);
@@ -278,21 +280,24 @@ export function LabManualPage() {
         try {
           await deleteLabManualPdf(previousFilePath);
         } catch (cleanupError) {
-          console.error(
-            'Unable to remove previous PDF:',
-            cleanupError,
-          );
+          const message = cleanupError instanceof Error
+            ? cleanupError.message
+            : String(cleanupError);
+          cleanupWarning = `New PDF uploaded and active, but the previous PDF remains at "${previousFilePath}". ${message}`;
         }
       }
 
       await loadManuals();
+      if (cleanupWarning) setError(cleanupWarning);
     } catch (err) {
       console.error(err);
 
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to upload the PDF file.',
+        cleanupWarning
+          ? `${cleanupWarning} Refresh failed: ${err instanceof Error ? err.message : String(err)}`
+          : err instanceof Error
+            ? err.message
+            : 'Unable to upload the PDF file.',
       );
     } finally {
       setUploadingPdfId(null);
@@ -335,17 +340,15 @@ export function LabManualPage() {
     try {
       setError(null);
 
-      await deleteLabManualPdf(manual.file_path);
-
-      const { clearLabManualPdfMetadata } = await import(
-        '@/services/labManuals'
+      await deleteLabManualPdfAndClearMetadata(
+        manual.id,
+        manual.file_path,
       );
-
-      await clearLabManualPdfMetadata(manual.id);
       await loadManuals();
     } catch (err) {
       console.error(err);
-      setError('Unable to delete the PDF file.');
+      await loadManuals();
+      setError(err instanceof Error ? err.message : 'Unable to delete the PDF file.');
     }
   }
 
@@ -430,7 +433,8 @@ export function LabManualPage() {
       await loadManuals();
     } catch (err) {
       console.error(err);
-      setError('Unable to delete the Master Record PDF.');
+      await loadManuals();
+      setError(err instanceof Error ? err.message : 'Unable to delete the Master Record PDF.');
     } finally {
       setDeletingMasterRecord(null);
     }
@@ -517,7 +521,8 @@ export function LabManualPage() {
       await loadManuals();
     } catch (err) {
       console.error(err);
-      setError('Unable to delete the Student Record PDF.');
+      await loadManuals();
+      setError(err instanceof Error ? err.message : 'Unable to delete the Student Record PDF.');
     } finally {
       setDeletingStudentRecord(null);
     }
@@ -543,7 +548,8 @@ export function LabManualPage() {
       await loadManuals();
     } catch (err) {
       console.error(err);
-      setError('Unable to delete the lab manual.');
+      await loadManuals();
+      setError(err instanceof Error ? err.message : 'Unable to delete the lab manual.');
     }
   }
 
