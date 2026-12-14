@@ -33,11 +33,13 @@ import {
 } from '@/services/loans';
 import { getLibrarySettings } from '@/services/settings';
 import type { LibrarySettings } from '@/services/settings';
+import { getAllReservations } from '@/services/reservations';
 import type {
   ProfileWithMember,
   BookWithDetails,
   LoanWithDetails,
   BookCopy,
+  ReservationWithDetails,
 } from '@/types';
 type ReturnCondition =
   | 'good'
@@ -60,6 +62,8 @@ export function IssueReturnPage() {
   const [books, setBooks] = useState<BookWithDetails[]>([]);
   const [activeLoans, setActiveLoans] = useState<LoanWithDetails[]>([]);
   const [loanHistory, setLoanHistory] = useState<LoanWithDetails[]>([]);
+  const [reservations, setReservations] =
+    useState<ReservationWithDetails[]>([]);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState<
     'all' | 'returned' | 'lost'
@@ -125,18 +129,21 @@ const [renewDueDate, setRenewDueDate] =
         booksData,
         loansData,
         historyData,
+        reservationsData,
         settingsData,
       ] = await Promise.all([
         getMembers(),
         getBooks(),
         getActiveLoans(),
         getLoanHistory(),
+        getAllReservations(['pending']),
         getLibrarySettings(),
       ]);
       setMembers(membersData.filter((m) => m.member !== null));
       setBooks(booksData);
       setActiveLoans(loansData);
       setLoanHistory(historyData);
+      setReservations(reservationsData);
       setLibrarySettings(settingsData);
     } catch (cause) {
       setError(
@@ -165,6 +172,22 @@ const [renewDueDate, setRenewDueDate] =
       )
       .slice(0, 5);
   }, [members, memberSearch]);
+  const heldReservationByCopyId = useMemo(() => {
+    const holds = new Map<string, ReservationWithDetails>();
+
+    for (const reservation of reservations) {
+      if (
+        reservation.status === 'pending' &&
+        reservation.notified_at &&
+        reservation.held_copy_id
+      ) {
+        holds.set(reservation.held_copy_id, reservation);
+      }
+    }
+
+    return holds;
+  }, [reservations]);
+
   const availableCopies = useMemo(() => {
     if (!copySearch) return [];
     const q = copySearch.toLowerCase();
@@ -172,20 +195,23 @@ const [renewDueDate, setRenewDueDate] =
       book: BookWithDetails;
       copy: BookCopy;
     }[] = [];
+    const isIssuableCopy = (copy: BookCopy) =>
+      copy.status === 'available' || copy.status === 'reserved';
+
     for (const book of books) {
       if (
         book.title.toLowerCase().includes(q) ||
         book.isbn?.toLowerCase().includes(q)
       ) {
         for (const copy of book.copies) {
-          if (copy.status === 'available') {
+          if (isIssuableCopy(copy)) {
             results.push({ book, copy });
           }
         }
       } else {
         for (const copy of book.copies) {
           if (
-            copy.status === 'available' &&
+            isIssuableCopy(copy) &&
             (
               copy.accession_number
                 ?.toLowerCase()
@@ -200,6 +226,15 @@ const [renewDueDate, setRenewDueDate] =
     }
     return results.slice(0, 5);
   }, [books, copySearch]);
+
+  const selectedCopyHold = selectedCopy
+    ? heldReservationByCopyId.get(selectedCopy.copy.id) ?? null
+    : null;
+  const selectedCopyHeldForAnotherMember = Boolean(
+    selectedCopyHold &&
+      selectedMember?.member &&
+      selectedCopyHold.member_id !== selectedMember.member.id,
+  );
   const filteredLoanHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return loanHistory.filter((loan) => {
@@ -931,9 +966,11 @@ const handleRenew = (loan: LoanWithDetails) => {
                                 Acc No: {item.copy.accession_number}
                               </p>
                             </div>
-                            <Badge tone="success">
-                              Available
-                            </Badge>
+                            {item.copy.status === 'reserved' ? (
+                              <Badge tone="warning">Held</Badge>
+                            ) : (
+                              <Badge tone="success">Available</Badge>
+                            )}
                           </button>
                         ))
                       ) : (
@@ -956,11 +993,45 @@ const handleRenew = (loan: LoanWithDetails) => {
                         {selectedCopy.copy.accession_number}
                       </p>
                       <div className="flex flex-wrap gap-2 text-xs mt-2">
-                        <Badge tone="success">Available</Badge>
+                        {selectedCopy.copy.status === 'reserved' ? (
+                          <Badge tone="warning">Held for pickup</Badge>
+                        ) : (
+                          <Badge tone="success">Available</Badge>
+                        )}
                         <Badge tone="primary">
                           Condition: {selectedCopy.copy.condition}
                         </Badge>
                       </div>
+                      {selectedCopyHeldForAnotherMember &&
+                        selectedCopyHold && (
+                          <div
+                            className="mt-3 flex items-center gap-2 rounded-md bg-warning-50 p-3 text-sm text-warning-700"
+                            role="status"
+                          >
+                            <AlertTriangle className="h-4 w-4 shrink-0" />
+                            <span>
+                              This copy is held for{' '}
+                              {
+                                selectedCopyHold.member.profile
+                                  .full_name
+                              }
+                              {selectedCopyHold.expires_at
+                                ? ` until ${selectedCopyHold.expires_at.slice(0, 10)}`
+                                : ''}
+                              . You can issue it to another member, but
+                              please notify the reserver.
+                            </span>
+                          </div>
+                        )}
+                      {selectedCopyHold &&
+                        selectedMember?.member &&
+                        selectedCopyHold.member_id ===
+                          selectedMember.member.id && (
+                          <p className="mt-3 text-sm text-success-700">
+                            This copy is held for the selected member
+                            and issuing it will fulfill their reservation.
+                          </p>
+                        )}
                     </div>
                     <button
                       onClick={() => setSelectedCopy(null)}

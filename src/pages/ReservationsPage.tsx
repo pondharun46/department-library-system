@@ -53,6 +53,41 @@ function isViewerRole(role: string) {
   return role === 'hod';
 }
 
+function formatReservationDate(value: string | null): string {
+  return value ? new Date(value).toLocaleDateString() : '—';
+}
+
+function ReservationPickupDetails({ r }: { r: ReservationWithDetails }) {
+  if (r.status === 'pending' && r.notified_at) {
+    return (
+      <p className="mt-1 text-xs font-medium text-success-700">
+        Ready for pickup
+        {r.expires_at
+          ? ` · collect by ${formatReservationDate(r.expires_at)}`
+          : ''}
+      </p>
+    );
+  }
+
+  if (r.status === 'fulfilled' && r.fulfilled_at) {
+    return (
+      <p className="mt-1 text-xs text-gray-500">
+        Fulfilled {formatReservationDate(r.fulfilled_at)}
+      </p>
+    );
+  }
+
+  if (r.status === 'pending' && r.expires_at) {
+    return (
+      <p className="mt-1 text-xs text-gray-500">
+        Expires {formatReservationDate(r.expires_at)}
+      </p>
+    );
+  }
+
+  return null;
+}
+
 // ── Feedback banner ───────────────────────────────────────────
 
 function Feedback({
@@ -481,6 +516,7 @@ function QueueView({
                       {r.book?.category && (
                         <p className="mt-0.5 text-xs text-gray-500">{r.book.category.name}</p>
                       )}
+                      <ReservationPickupDetails r={r} />
                     </td>
                     <td className="px-5 py-4">
                       <p className="font-medium text-gray-900">{r.member?.profile?.full_name}</p>
@@ -778,6 +814,7 @@ function MyReservationsView({ reservations, onCancel, processing }: MyReservatio
                       {r.book?.category && (
                         <p className="mt-0.5 text-xs text-gray-500">{r.book.category.name}</p>
                       )}
+                      <ReservationPickupDetails r={r} />
                     </td>
                     <td className="px-5 py-4 text-gray-600">
                       {new Date(r.reserved_at).toLocaleDateString()}
