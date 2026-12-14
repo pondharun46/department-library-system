@@ -344,6 +344,10 @@ export interface Reservation {
   reserved_at: string;
   expires_at: string | null;
   status: ReservationStatus;
+  notified_at: string | null;
+  fulfilled_at: string | null;
+  fulfilled_loan_id: string | null;
+  held_copy_id: string | null;
   created_at: string;
   updated_at: string;
 }

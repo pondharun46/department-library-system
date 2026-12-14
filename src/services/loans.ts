@@ -35,6 +35,25 @@ function unwrapRelation<T>(value: T | T[] | null): T | null {
   return Array.isArray(value) ? value[0] ?? null : value;
 }
 
+function normalizeReservationErrorMessage(message: string): string | null {
+  if (message.includes('reserved for another member')) {
+    return 'This copy is held for another member with an active reservation. Issuing it to someone else is allowed, but please notify the reserver.';
+  }
+  if (
+    message.includes('already has an active reservation') ||
+    message.includes('already have an active reservation')
+  ) {
+    return 'This member already has an active reservation for this book.';
+  }
+  if (message.includes('active loan for this book')) {
+    return 'This member already has this book on loan.';
+  }
+  if (message.includes('only pending reservations')) {
+    return 'Only pending reservations can be changed.';
+  }
+  return null;
+}
+
 function normalizeLoanError(error: unknown, fallback: string): Error {
   const details =
     typeof error === 'object' && error !== null
@@ -50,6 +69,13 @@ function normalizeLoanError(error: unknown, fallback: string): Error {
     typeof details.code === 'string'
       ? details.code
       : '';
+
+  const reservationMessage =
+    normalizeReservationErrorMessage(message);
+
+  if (reservationMessage) {
+    return new Error(reservationMessage);
+  }
 
   if (
     message.includes('not authenticated') ||
@@ -338,6 +364,23 @@ export async function issueBook(
     details: { member_id: memberId, book_copy_id: bookCopyId, due_date: dueDate },
   });
 
+  const fulfilledReservationId =
+    data && typeof data === 'object'
+      ? (data as Record<string, unknown>).fulfilled_reservation_id
+      : null;
+
+  if (typeof fulfilledReservationId === 'string' && fulfilledReservationId) {
+    await createAuditLog({
+      action: 'fulfill_reservation',
+      entity_type: 'reservation',
+      entity_id: fulfilledReservationId,
+      details: {
+        loan_id: (data as { id?: string })?.id ?? null,
+        book_copy_id: bookCopyId,
+      },
+    });
+  }
+
   return data;
 }
 
@@ -471,6 +514,30 @@ export async function returnBookWithCondition(
     entity_id: loanId,
     details: { condition, resolution, charge_amount: chargeAmount },
   });
+
+  const resultRecord =
+    data && typeof data === 'object'
+      ? (data as Record<string, unknown>)
+      : null;
+  const notifiedReservationId =
+    resultRecord?.notified_reservation_id;
+
+  if (
+    typeof notifiedReservationId === 'string' &&
+    notifiedReservationId
+  ) {
+    void createAuditLog({
+      action: 'notify_reservation_available',
+      entity_type: 'reservation',
+      entity_id: notifiedReservationId,
+      details: {
+        loan_id: loanId,
+        book_id: resultRecord?.notified_book_id ?? null,
+        held_copy_id: resultRecord?.held_copy_id ?? null,
+        expires_at: resultRecord?.reservation_expires_at ?? null,
+      },
+    });
+  }
 
   return data;
 }
