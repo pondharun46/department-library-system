@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { AuditLogsPage } from '@/pages/AuditLogsPage';
 import { FinesPage } from '@/pages/FinesPage';
 import { LabManualPage } from '@/pages/LabManualPage';
 import { LoginPage } from '@/pages/LoginPage';
@@ -264,6 +265,9 @@ export default function App() {
             description="Configure library policies, categories, and system preferences."
           />
         );
+
+      case 'audit-logs':
+        return <AuditLogsPage />;
 
       default:
         return (

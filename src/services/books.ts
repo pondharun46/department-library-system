@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { createAuditLog } from '@/services/auditLogs';
 import type {
   Author,
   Book,
@@ -870,6 +871,13 @@ export async function createBook(
     throw err;
   }
 
+  await createAuditLog({
+    action: 'create_book',
+    entity_type: 'book',
+    entity_id: bookId,
+    details: { book_code: fields.book_code, title: fields.title },
+  });
+
   return getBookById(bookId);
 }
 
@@ -903,6 +911,13 @@ export async function updateBook(
     input.authorIds,
   );
 
+  await createAuditLog({
+    action: 'update_book',
+    entity_type: 'book',
+    entity_id: id,
+    details: { book_code: fields.book_code, title: fields.title },
+  });
+
   return getBookById(id);
 }
 
@@ -911,6 +926,16 @@ export async function deleteBook(
 ): Promise<void> {
   const copies =
     await getBookCopies(id);
+
+  const { data: bookRow } = await supabase
+    .from('books')
+    .select('book_code, title')
+    .eq('id', id)
+    .maybeSingle();
+
+  const bookDetails = bookRow as
+    | { book_code: string; title: string }
+    | null;
 
   if (
     copies.some((copy) =>
@@ -945,6 +970,18 @@ export async function deleteBook(
 
     throwCatalogError(error);
   }
+
+  await createAuditLog({
+    action: 'delete_book',
+    entity_type: 'book',
+    entity_id: id,
+    details: bookDetails
+      ? {
+          book_code: bookDetails.book_code,
+          title: bookDetails.title,
+        }
+      : null,
+  });
 }
 
 function sanitizeCopyInput(

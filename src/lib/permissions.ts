@@ -62,6 +62,7 @@ const rolePermissions: Record<RoleId, ViewId[]> = {
     'overdue-books',
     'notifications',
     'settings',
+    'audit-logs',
   ],
 
   hod: [
@@ -220,6 +221,13 @@ export function canManageFines(
     role === 'admin' ||
     role === 'librarian'
   );
+}
+
+/**
+ * Only Administrator can view audit logs.
+ */
+export function canViewAuditLogs(role: RoleId): boolean {
+  return role === 'admin';
 }
 
 export function getAllowedViews(
