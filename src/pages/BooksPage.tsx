@@ -35,6 +35,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 import {
   buildCsv,
+  downloadCsv,
   downloadTextFile,
   parseCsvLines,
 } from '@/lib/csv';
@@ -85,6 +86,8 @@ import {
 import {
   getPendingReservationBookIds,
 } from '@/services/reservations';
+
+import { createAuditLog } from '@/services/auditLogs';
 
 import type {
   Author,
@@ -309,6 +312,75 @@ const books = useMemo(() => {
   }
 
   /* ------------------------------------------------------------------------ */
+  /* EXPORT CATALOG CSV                                                       */
+  /* ------------------------------------------------------------------------ */
+
+  function handleExportCatalog() {
+    if (catalogRows.length === 0) {
+      return;
+    }
+
+    const filename = downloadCsv(
+      'books',
+      [
+        'Book ID',
+        'Title',
+        'Subtitle',
+        'Author',
+        'Publisher',
+        'ISBN',
+        'Category',
+        'Book Type',
+        'Language',
+        'Publication Year',
+        'Edition',
+        'Shelf Location',
+        'Accession No.',
+        'Barcode',
+        'Copy Status',
+        'Condition',
+        'Availability',
+      ],
+      catalogRows.map(({ book, copy }) => [
+        book.book_code,
+        book.title,
+        book.subtitle,
+        formatAuthorNames(book),
+        book.publisher,
+        book.isbn,
+        book.category?.name,
+        book.book_type,
+        book.language,
+        book.publication_year,
+        book.edition,
+        book.shelf_location,
+        copy?.accession_number,
+        copy?.barcode,
+        copy ? COPY_STATUS_LABELS[copy.status] : null,
+        copy ? COPY_CONDITION_LABELS[copy.condition] : null,
+        bookAvailabilityLabel(book),
+      ]),
+    );
+
+    showSuccess(
+      `Exported ${catalogRows.length} row${
+        catalogRows.length === 1 ? '' : 's'
+      } to CSV (${filename}).`,
+    );
+
+    void createAuditLog({
+      action: 'export_csv',
+      entity_type: 'book',
+      entity_id: null,
+      details: {
+        filename,
+        row_count: catalogRows.length,
+        filters: { ...filters },
+      },
+    });
+  }
+
+  /* ------------------------------------------------------------------------ */
   /* RENDER                                                                   */
   /* ------------------------------------------------------------------------ */
 
@@ -523,7 +595,20 @@ const books = useMemo(() => {
         : 'copies'
     }`}
     action={
-      <BookOpen className="h-5 w-5 text-gray-400" />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={handleExportCatalog}
+          disabled={loading || catalogRows.length === 0}
+        >
+          <Download className="h-4 w-4" />
+          Export CSV
+        </Button>
+
+        <BookOpen className="h-5 w-5 text-gray-400" />
+      </div>
     }
   />
       

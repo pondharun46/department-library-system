@@ -6,6 +6,7 @@ import {
   Search,
   CheckCircle,
   AlertTriangle,
+  Download,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -14,6 +15,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useAuth } from '@/hooks/useAuth';
 import { useAccessibleModal } from '@/hooks/useAccessibleModal';
+import { downloadCsv } from '@/lib/csv';
+import { createAuditLog } from '@/services/auditLogs';
 import { getMembers } from '@/services/members';
 import { getBooks } from '@/services/books';
 import {
@@ -167,6 +170,69 @@ const [renewDueDate, setRenewDueDate] =
     }
     return results.slice(0, 5);
   }, [books, copySearch]);
+  function handleExportActiveLoans() {
+    if (activeLoans.length === 0) {
+      return;
+    }
+
+    const todayDate = localCalendarDate();
+
+    const filename = downloadCsv(
+      'active-loans',
+      [
+        'Book Title',
+        'Book ID',
+        'Accession No.',
+        'Barcode',
+        'Member Name',
+        'Member Code',
+        'Member Email',
+        'Issue Date',
+        'Due Date',
+        'Status',
+        'Days Overdue',
+        'Renewal Count',
+      ],
+      activeLoans.map((loan) => {
+        const dueDate = loan.due_date.slice(0, 10);
+        const isOverdue = dueDate < todayDate;
+
+        return [
+          loan.book_copy.book?.title,
+          loan.book_copy.book?.book_code,
+          loan.book_copy.accession_number,
+          loan.book_copy.barcode,
+          loan.member.profile.full_name,
+          loan.member.member_code,
+          loan.member.profile.email,
+          loan.issued_at.slice(0, 10),
+          dueDate,
+          isOverdue ? 'Overdue' : 'Active',
+          isOverdue ? calendarDaysBetween(dueDate, todayDate) : 0,
+          loan.renewal_count,
+        ];
+      }),
+    );
+
+    setError('');
+    setSuccess(
+      `Exported ${activeLoans.length} active loan${
+        activeLoans.length === 1 ? '' : 's'
+      } to CSV (${filename}).`,
+    );
+
+    void createAuditLog({
+      action: 'export_csv',
+      entity_type: 'loan',
+      entity_id: null,
+      details: {
+        filename,
+        row_count: activeLoans.length,
+        filters: {},
+      },
+    });
+  }
+
   const memberActiveLoansCount = selectedMember
     ? activeLoans.filter(
         (l) => l.member_id === selectedMember.member?.id
@@ -719,6 +785,18 @@ const handleRenew = (loan: LoanWithDetails) => {
           <CardHeader
             title="Active Loans"
             subtitle={`${activeLoans.length} active loans`}
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={handleExportActiveLoans}
+                disabled={activeLoans.length === 0}
+              >
+                <Download className="h-4 w-4" />
+                Export CSV
+              </Button>
+            }
           />
           <CardBody className="p-0">
             {activeLoans.length === 0 ? (
