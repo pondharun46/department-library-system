@@ -7,6 +7,7 @@ import {
   CheckCircle,
   AlertTriangle,
   Download,
+  History,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -21,6 +22,7 @@ import { getMembers } from '@/services/members';
 import { getBooks } from '@/services/books';
 import {
   getActiveLoans,
+  getLoanHistory,
   issueBook,
   renewBook,
   returnBookWithCondition,
@@ -43,13 +45,18 @@ type ReturnCondition =
 type ReturnResolution = 'replace' | 'charge';
 export function IssueReturnPage() {
   const { profile: currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<'issue' | 'return'>('issue');
+  const [activeTab, setActiveTab] = useState<'issue' | 'return' | 'history'>('issue');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [members, setMembers] = useState<ProfileWithMember[]>([]);
   const [books, setBooks] = useState<BookWithDetails[]>([]);
   const [activeLoans, setActiveLoans] = useState<LoanWithDetails[]>([]);
+  const [loanHistory, setLoanHistory] = useState<LoanWithDetails[]>([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<
+    'all' | 'returned' | 'lost'
+  >('all');
   const [librarySettings, setLibrarySettings] =
     useState<LibrarySettings | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
@@ -97,16 +104,19 @@ const [renewDueDate, setRenewDueDate] =
         membersData,
         booksData,
         loansData,
+        historyData,
         settingsData,
       ] = await Promise.all([
         getMembers(),
         getBooks(),
         getActiveLoans(),
+        getLoanHistory(),
         getLibrarySettings(),
       ]);
       setMembers(membersData.filter((m) => m.member !== null));
       setBooks(booksData);
       setActiveLoans(loansData);
+      setLoanHistory(historyData);
       setLibrarySettings(settingsData);
     } catch (cause) {
       setError(
@@ -170,6 +180,28 @@ const [renewDueDate, setRenewDueDate] =
     }
     return results.slice(0, 5);
   }, [books, copySearch]);
+  const filteredLoanHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return loanHistory.filter((loan) => {
+      if (
+        historyStatusFilter !== 'all' &&
+        loan.status !== historyStatusFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        loan.book_copy.book.title.toLowerCase().includes(q) ||
+        loan.book_copy.book.book_code.toLowerCase().includes(q) ||
+        loan.book_copy.accession_number.toLowerCase().includes(q) ||
+        loan.book_copy.barcode?.toLowerCase().includes(q) ||
+        loan.member.profile.full_name.toLowerCase().includes(q) ||
+        loan.member.profile.email.toLowerCase().includes(q) ||
+        loan.member.member_code.toLowerCase().includes(q)
+      );
+    });
+  }, [loanHistory, historySearch, historyStatusFilter]);
+
   function handleExportActiveLoans() {
     if (activeLoans.length === 0) {
       return;
@@ -507,6 +539,16 @@ const handleRenew = (loan: LoanWithDetails) => {
           onClick={() => setActiveTab('return')}
         >
           Return Book / Active Loans
+        </button>
+        <button
+          className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+            activeTab === 'history'
+              ? 'border-primary-600 text-primary-700'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+          onClick={() => setActiveTab('history')}
+        >
+          Loan History
         </button>
       </div>
       {activeTab === 'issue' && (
@@ -903,6 +945,119 @@ const handleRenew = (loan: LoanWithDetails) => {
                         </tr>
                       );
                     })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      )}
+      {activeTab === 'history' && (
+        <Card>
+          <CardHeader
+            title="Loan History"
+            subtitle={`${filteredLoanHistory.length} of ${loanHistory.length} loans (most recent 100)`}
+          />
+          <CardBody className="p-0">
+            <div className="flex flex-col gap-3 border-b border-gray-100 p-5 sm:flex-row">
+              <div className="relative flex-1">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                  <Search className="h-4 w-4 text-gray-400" />
+                </div>
+                <input
+                  type="text"
+                  className="input pl-10"
+                  placeholder="Search by book title, accession no., member name or code..."
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  aria-label="Search loan history"
+                />
+              </div>
+              <select
+                className="input sm:w-48"
+                value={historyStatusFilter}
+                onChange={(e) =>
+                  setHistoryStatusFilter(
+                    e.target.value as 'all' | 'returned' | 'lost'
+                  )
+                }
+                aria-label="Filter loan history by status"
+              >
+                <option value="all">All statuses</option>
+                <option value="returned">Returned</option>
+                <option value="lost">Lost</option>
+              </select>
+            </div>
+            {loanHistory.length === 0 ? (
+              <EmptyState
+                icon={History}
+                title="No loan history yet"
+                description="Returned and lost loans will appear here."
+              />
+            ) : filteredLoanHistory.length === 0 ? (
+              <EmptyState
+                icon={Search}
+                title="No matching loans"
+                description="Try a different search term or status filter."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[850px] text-left text-sm">
+                  <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
+                    <tr>
+                      <th className="px-5 py-3">Book</th>
+                      <th className="px-5 py-3">Member</th>
+                      <th className="px-5 py-3">Issue Date</th>
+                      <th className="px-5 py-3">Due Date</th>
+                      <th className="px-5 py-3">Returned Date</th>
+                      <th className="px-5 py-3">Renewals</th>
+                      <th className="px-5 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredLoanHistory.map((loan) => (
+                      <tr key={loan.id} className="hover:bg-gray-50">
+                        <td className="px-5 py-4">
+                          <p className="font-medium text-primary-900">
+                            {loan.book_copy.book.title}
+                          </p>
+                          <p className="mt-0.5 text-xs text-gray-500">
+                            Acc: {loan.book_copy.accession_number}
+                          </p>
+                        </td>
+                        <td className="px-5 py-4">
+                          <p className="font-medium text-gray-900">
+                            {loan.member.profile.full_name}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            {loan.member.member_code}
+                          </p>
+                        </td>
+                        <td className="px-5 py-4 text-gray-600">
+                          {loan.issued_at.slice(0, 10)}
+                        </td>
+                        <td className="px-5 py-4 text-gray-600">
+                          {loan.due_date.slice(0, 10)}
+                        </td>
+                        <td className="px-5 py-4 text-gray-600">
+                          {loan.returned_at
+                            ? loan.returned_at.slice(0, 10)
+                            : '—'}
+                        </td>
+                        <td className="px-5 py-4 text-gray-600">
+                          {loan.renewal_count}
+                        </td>
+                        <td className="px-5 py-4">
+                          <Badge
+                            tone={
+                              loan.status === 'lost' ? 'error' : 'success'
+                            }
+                          >
+                            {loan.status === 'lost' ? 'Lost' : 'Returned'}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
