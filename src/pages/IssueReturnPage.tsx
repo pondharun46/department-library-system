@@ -388,8 +388,26 @@ const handleReturn = (loan: LoanWithDetails) => {
   setSuccess('');
 };
 
+  const maxRenewals = librarySettings?.max_renewals ?? null;
+
+  const isRenewalLimitReached = (loan: LoanWithDetails): boolean =>
+    maxRenewals !== null && loan.renewal_count >= maxRenewals;
+
+  const renewalLimitReason = (
+    loan: LoanWithDetails
+  ): string | undefined =>
+    isRenewalLimitReached(loan)
+      ? `Maximum renewal limit reached (${loan.renewal_count} of ${maxRenewals} renewals used)`
+      : undefined;
+
 const handleRenew = (loan: LoanWithDetails) => {
   if (!currentUser) return;
+  if (isRenewalLimitReached(loan)) {
+    setError(
+      `This loan has reached the maximum renewal limit (${loan.renewal_count} of ${maxRenewals} renewals used) and cannot be renewed again.`
+    );
+    return;
+  }
 
   const currentDueDate = new Date(
     `${loan.due_date.slice(0, 10)}T00:00:00`
@@ -964,6 +982,7 @@ const handleRenew = (loan: LoanWithDetails) => {
                       <th className="px-5 py-3">Issue Date</th>
                       <th className="px-5 py-3">Due Date</th>
                       <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3">Renewals</th>
                       <th className="px-5 py-3 text-right">
                         Actions
                       </th>
@@ -1031,12 +1050,42 @@ const handleRenew = (loan: LoanWithDetails) => {
                                 : 'Active'}
                             </Badge>
                           </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className={
+                                isRenewalLimitReached(loan)
+                                  ? 'font-medium text-warning-700'
+                                  : 'text-gray-600'
+                              }
+                            >
+                              {loan.renewal_count}
+                              {maxRenewals !== null
+                                ? ` / ${maxRenewals}`
+                                : ''}
+                            </span>
+                            {isRenewalLimitReached(loan) && (
+                              <p className="mt-0.5 text-xs text-warning-600">
+                                Limit reached
+                              </p>
+                            )}
+                          </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex justify-end gap-2">
                               <Button
                                 size="sm"
                                 onClick={() => handleRenew(loan)}
-                                disabled={processing}
+                                disabled={
+                                  processing ||
+                                  isRenewalLimitReached(loan)
+                                }
+                                title={renewalLimitReason(loan)}
+                                aria-label={
+                                  renewalLimitReason(loan)
+                                    ? `Renew unavailable: ${renewalLimitReason(
+                                        loan,
+                                      )}`
+                                    : undefined
+                                }
                               >
                                 Renew
                               </Button>
@@ -1290,6 +1339,38 @@ const handleRenew = (loan: LoanWithDetails) => {
 
         <div>
           <label className="block text-sm font-medium text-gray-700">
+            Renewals Used
+          </label>
+          <p
+            className={`mt-1 rounded-lg px-3 py-2 text-sm ${
+              isRenewalLimitReached(renewLoan)
+                ? 'bg-warning-50 font-medium text-warning-700'
+                : 'bg-gray-50 text-gray-700'
+            }`}
+          >
+            {renewLoan.renewal_count}
+            {maxRenewals !== null ? ` of ${maxRenewals} allowed` : ''}
+            {isRenewalLimitReached(renewLoan)
+              ? ' — maximum renewal limit reached'
+              : ''}
+          </p>
+        </div>
+
+        {isRenewalLimitReached(renewLoan) && (
+          <div
+            className="flex items-center gap-2 rounded-md bg-warning-50 p-3 text-sm text-warning-700"
+            role="status"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              This loan has reached the maximum renewal limit and
+              cannot be renewed again. Process the return instead.
+            </span>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700">
             New Due Date <span className="text-error-600">*</span>
           </label>
 
@@ -1309,7 +1390,7 @@ const handleRenew = (loan: LoanWithDetails) => {
               ).padStart(2, '0')}`;
             })()}
             onChange={(e) => setRenewDueDate(e.target.value)}
-            disabled={processing}
+            disabled={processing || isRenewalLimitReached(renewLoan)}
           />
           <p className="mt-1 text-xs text-gray-500">
             Select a date after the current due date.
@@ -1328,6 +1409,12 @@ const handleRenew = (loan: LoanWithDetails) => {
           <Button
             onClick={async () => {
               if (!renewLoan || !renewDueDate) return;
+              if (isRenewalLimitReached(renewLoan)) {
+                setError(
+                  `This loan has reached the maximum renewal limit (${renewLoan.renewal_count} of ${maxRenewals} renewals used) and cannot be renewed again.`,
+                );
+                return;
+              }
 
               setProcessing(true);
               setError('');
@@ -1376,7 +1463,12 @@ const handleRenew = (loan: LoanWithDetails) => {
                 setProcessing(false);
               }
             }}
-            disabled={processing || !renewDueDate}
+            disabled={
+              processing ||
+              !renewDueDate ||
+              isRenewalLimitReached(renewLoan)
+            }
+            title={renewalLimitReason(renewLoan)}
           >
             {processing ? 'Renewing...' : 'Confirm Renewal'}
           </Button>

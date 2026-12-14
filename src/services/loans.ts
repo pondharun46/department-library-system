@@ -98,6 +98,12 @@ function normalizeLoanError(error: unknown, fallback: string): Error {
     );
   }
 
+  if (message.includes('maximum renewal limit reached')) {
+    return new Error(
+      'This loan has reached the maximum renewal limit and cannot be renewed again. Process the return instead.'
+    );
+  }
+
   if (message.includes('copy is not issued')) {
     return new Error(
       'This copy is no longer marked as issued. Refresh the active loans list.'
@@ -337,9 +343,7 @@ export async function renewBook(
   );
 
   if (error) {
-    throw new Error(
-      error.message || 'Failed to renew book'
-    );
+    throw normalizeLoanError(error, 'Failed to renew book.');
   }
 
   await createAuditLog({
