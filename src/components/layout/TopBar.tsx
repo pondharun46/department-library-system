@@ -7,9 +7,11 @@ import {
   LogOut,
   ChevronDown,
   ShieldCheck,
+  Bell,
 } from 'lucide-react';
 
 import { navItemMap } from '@/lib/navigation';
+import { canAccessView } from '@/lib/permissions';
 import { cn } from '@/utils';
 
 import type {
@@ -24,6 +26,7 @@ interface TopBarProps {
   onNavigate: (view: ViewId) => void;
   profile: Profile;
   roleLabel: string;
+  unreadNotificationCount?: number;
 }
 
 function getInitials(
@@ -52,9 +55,11 @@ function getInitials(
 export function TopBar({
   activeView,
   onOpenMobileNav,
+  onNavigate,
   onLogout,
   profile,
   roleLabel,
+  unreadNotificationCount = 0,
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] =
     useState(false);
@@ -86,8 +91,31 @@ export function TopBar({
         {current.label}
       </h1>
 
+      {/* Notifications */}
+      {canAccessView(profile.role, 'notifications') && (
+        <button
+          type="button"
+          onClick={() => onNavigate('notifications')}
+          className="relative ml-auto rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+          aria-label={
+            unreadNotificationCount > 0
+              ? `Notifications, ${unreadNotificationCount} unread`
+              : 'Notifications'
+          }
+        >
+          <Bell className="h-5 w-5" />
+          {unreadNotificationCount > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error-600 px-1 text-[11px] font-semibold text-white">
+              {unreadNotificationCount > 99
+                ? '99+'
+                : unreadNotificationCount}
+            </span>
+          )}
+        </button>
+      )}
+
       {/* Profile menu */}
-      <div className="relative ml-auto">
+      <div className={`relative ${canAccessView(profile.role, 'notifications') ? '' : 'ml-auto'}`}>
         <button
           type="button"
           onClick={() =>

@@ -16,6 +16,7 @@ interface MobileNavProps {
   onNavigate: (view: ViewId) => void;
   navItems: NavItem[];
   role?: RoleId;
+  unreadNotificationCount?: number;
 }
 
 export function MobileNav({
@@ -25,6 +26,7 @@ export function MobileNav({
   onNavigate,
   navItems,
   role,
+  unreadNotificationCount,
 }: MobileNavProps) {
   useEffect(() => {
     if (!open) return;
@@ -91,6 +93,7 @@ export function MobileNav({
           }}
           navItems={navItems}
           role={role}
+          unreadNotificationCount={unreadNotificationCount}
           className="h-[calc(100%-4rem)] border-r-0"
         />
       </div>

@@ -1,4 +1,6 @@
 import {
+  useCallback,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -6,6 +8,7 @@ import {
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
 import { MobileNav } from '@/components/layout/MobileNav';
+import { getUnreadNotificationCount } from '@/services/notifications';
 
 import {
   canAccessView,
@@ -41,6 +44,22 @@ export function AppLayout({
     mobileNavOpen,
     setMobileNavOpen,
   ] = useState(false);
+
+  const [unreadNotificationCount, setUnreadNotificationCount] =
+    useState(0);
+
+  const refreshUnreadNotificationCount = useCallback(async () => {
+    try {
+      const count = await getUnreadNotificationCount();
+      setUnreadNotificationCount(count);
+    } catch {
+      // The badge is best-effort chrome; never block navigation on it.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshUnreadNotificationCount();
+  }, [refreshUnreadNotificationCount, activeView]);
 
   /*
    * Defensive navigation filtering.
@@ -103,6 +122,7 @@ export function AppLayout({
           activeView={safeActiveView}
           onNavigate={handleNavigate}
           navItems={allowedNavItems}
+          unreadNotificationCount={unreadNotificationCount}
         />
       </div>
 
@@ -115,6 +135,7 @@ export function AppLayout({
         }
         onNavigate={handleNavigate}
         navItems={allowedNavItems}
+        unreadNotificationCount={unreadNotificationCount}
       />
 
       {/* Main column */}
@@ -128,6 +149,7 @@ export function AppLayout({
           onNavigate={handleNavigate}
           profile={profile}
           roleLabel={roleLabel}
+          unreadNotificationCount={unreadNotificationCount}
         />
 
         <main className="scrollbar-thin flex-1 overflow-y-auto">
