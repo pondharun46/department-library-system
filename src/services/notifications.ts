@@ -1,4 +1,9 @@
 import { supabase } from '@/lib/supabase';
+import { createAuditLog } from '@/services/auditLogs';
+import type {
+  NotificationSettings,
+  NotificationSettingsUpdate,
+} from '@/types';
 
 export interface Notification {
   id: string;
@@ -7,6 +12,7 @@ export interface Notification {
   message: string;
   type: 'info' | 'success' | 'warning' | 'error';
   is_read: boolean;
+  metadata: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -94,4 +100,110 @@ export async function markAllNotificationsAsRead(): Promise<boolean> {
   }
 
   return true;
+}
+
+/**
+ * Defaults applied when the caller has never saved preferences.
+ * The backend senders treat a missing notification_settings row as
+ * "all enabled", so these defaults mirror that exactly.
+ */
+export const DEFAULT_NOTIFICATION_SETTINGS: Omit<
+  NotificationSettings,
+  'user_id' | 'created_at' | 'updated_at'
+> = {
+  fine_notifications: true,
+  due_date_reminders: true,
+  reservation_notifications: true,
+};
+
+/**
+ * Loads the signed-in user's persisted notification preferences from
+ * `notification_settings`. RLS scopes the row to auth.uid(). When no
+ * row exists yet (the common case), the all-enabled defaults are
+ * returned without writing anything.
+ */
+export async function getNotificationSettings(): Promise<NotificationSettings> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error('You must be signed in to load notification settings.');
+  }
+
+  const { data, error } = await supabase
+    .from('notification_settings')
+    .select('*')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(
+      error.message || 'Unable to load notification settings.'
+    );
+  }
+
+  if (!data) {
+    return {
+      ...DEFAULT_NOTIFICATION_SETTINGS,
+      user_id: user.id,
+      created_at: '',
+      updated_at: '',
+    };
+  }
+
+  return data as NotificationSettings;
+}
+
+/**
+ * Persists preference changes for the signed-in user (upsert keyed by
+ * user_id = auth.uid(); RLS enforces ownership on both INSERT and
+ * UPDATE). `updated_at` is maintained by the database trigger.
+ */
+export async function updateNotificationSettings(
+  update: NotificationSettingsUpdate
+): Promise<NotificationSettings> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error('You must be signed in to save notification settings.');
+  }
+
+  const current = await getNotificationSettings();
+
+  const payload = {
+    user_id: user.id,
+    fine_notifications:
+      update.fine_notifications ?? current.fine_notifications,
+    due_date_reminders:
+      update.due_date_reminders ?? current.due_date_reminders,
+    reservation_notifications:
+      update.reservation_notifications ??
+      current.reservation_notifications,
+  };
+
+  const { data, error } = await supabase
+    .from('notification_settings')
+    .upsert(payload, { onConflict: 'user_id' })
+    .select('*')
+    .single();
+
+  if (error) {
+    throw new Error(
+      error.message || 'Unable to save notification settings.'
+    );
+  }
+
+  await createAuditLog({
+    action: 'update_notification_settings',
+    entity_type: 'notification_settings',
+    entity_id: user.id,
+    details: { ...update },
+  });
+
+  return data as NotificationSettings;
 }

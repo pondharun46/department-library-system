@@ -16,6 +16,7 @@ import { IssueReturnPage } from '@/pages/IssueReturnPage';
 import { ReservationsPage } from '@/pages/ReservationsPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { OverdueBooksPage } from '@/pages/OverdueBooksPage';
+import { MyLoansPage } from '@/pages/MyLoansPage';
 import { LibrarySettingsPage } from '@/pages/PlaceholderPage';
 
 import { AppLayout } from '@/layouts/AppLayout';
@@ -210,6 +211,9 @@ export default function App() {
       case 'overdue-books':
         return <OverdueBooksPage />;
 
+      case 'my-loans':
+        return <MyLoansPage />;
+
       case 'notifications':
         return <NotificationsPage />;
 
@@ -248,6 +252,9 @@ export default function App() {
 
       case 'overdue-books':
         return <OverdueBooksPage />;
+
+      case 'my-loans':
+        return <MyLoansPage />;
 
       case 'notifications':
         return <NotificationsPage />;

@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CircleDollarSign,
   Clock3,
+  BookMarked,
   Bell,
   Settings,
   ClipboardList,
@@ -68,6 +69,12 @@ export const navItems: NavItem[] = [
     id: 'overdue-books',
     label: 'Overdue Books',
     icon: Clock3,
+  },
+
+  {
+    id: 'my-loans',
+    label: 'My Loans',
+    icon: BookMarked,
   },
 
   {
