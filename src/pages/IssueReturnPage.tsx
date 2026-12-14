@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   Download,
   History,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -43,6 +45,11 @@ type ReturnCondition =
   | 'major_damage'
   | 'lost';
 type ReturnResolution = 'replace' | 'charge';
+
+const ACTIVE_LOANS_PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
+type ActiveLoansPageSize =
+  (typeof ACTIVE_LOANS_PAGE_SIZE_OPTIONS)[number];
+
 export function IssueReturnPage() {
   const { profile: currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState<'issue' | 'return' | 'history'>('issue');
@@ -57,6 +64,13 @@ export function IssueReturnPage() {
   const [historyStatusFilter, setHistoryStatusFilter] = useState<
     'all' | 'returned' | 'lost'
   >('all');
+  const [activeLoanSearch, setActiveLoanSearch] = useState('');
+  const [activeLoanStatusFilter, setActiveLoanStatusFilter] = useState<
+    'all' | 'active' | 'overdue'
+  >('all');
+  const [activeLoansPage, setActiveLoansPage] = useState(1);
+  const [activeLoansPageSize, setActiveLoansPageSize] =
+    useState<ActiveLoansPageSize>(25);
   const [librarySettings, setLibrarySettings] =
     useState<LibrarySettings | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
@@ -202,8 +216,54 @@ const [renewDueDate, setRenewDueDate] =
     });
   }, [loanHistory, historySearch, historyStatusFilter]);
 
+  const filteredActiveLoans = useMemo(() => {
+    const q = activeLoanSearch.trim().toLowerCase();
+    const todayDate = localCalendarDate();
+    return activeLoans.filter((loan) => {
+      const isOverdue = loan.due_date.slice(0, 10) < todayDate;
+      if (activeLoanStatusFilter === 'overdue' && !isOverdue) {
+        return false;
+      }
+      if (activeLoanStatusFilter === 'active' && isOverdue) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        loan.book_copy.book.title.toLowerCase().includes(q) ||
+        loan.book_copy.book.book_code.toLowerCase().includes(q) ||
+        loan.book_copy.accession_number.toLowerCase().includes(q) ||
+        loan.book_copy.barcode?.toLowerCase().includes(q) ||
+        loan.member.profile.full_name.toLowerCase().includes(q) ||
+        loan.member.profile.email.toLowerCase().includes(q) ||
+        loan.member.member_code.toLowerCase().includes(q)
+      );
+    });
+  }, [activeLoans, activeLoanSearch, activeLoanStatusFilter]);
+
+  const hasActiveLoanFilters =
+    activeLoanSearch.trim() !== '' || activeLoanStatusFilter !== 'all';
+
+  const totalActiveLoanPages = Math.max(
+    1,
+    Math.ceil(filteredActiveLoans.length / activeLoansPageSize),
+  );
+  const currentActiveLoansPage = Math.min(
+    activeLoansPage,
+    totalActiveLoanPages,
+  );
+  const paginatedActiveLoans = filteredActiveLoans.slice(
+    (currentActiveLoansPage - 1) * activeLoansPageSize,
+    currentActiveLoansPage * activeLoansPageSize,
+  );
+
+  useEffect(() => {
+    if (activeLoansPage > totalActiveLoanPages) {
+      setActiveLoansPage(totalActiveLoanPages);
+    }
+  }, [activeLoansPage, totalActiveLoanPages]);
+
   function handleExportActiveLoans() {
-    if (activeLoans.length === 0) {
+    if (filteredActiveLoans.length === 0) {
       return;
     }
 
@@ -225,7 +285,7 @@ const [renewDueDate, setRenewDueDate] =
         'Days Overdue',
         'Renewal Count',
       ],
-      activeLoans.map((loan) => {
+      filteredActiveLoans.map((loan) => {
         const dueDate = loan.due_date.slice(0, 10);
         const isOverdue = dueDate < todayDate;
 
@@ -248,8 +308,8 @@ const [renewDueDate, setRenewDueDate] =
 
     setError('');
     setSuccess(
-      `Exported ${activeLoans.length} active loan${
-        activeLoans.length === 1 ? '' : 's'
+      `Exported ${filteredActiveLoans.length} active loan${
+        filteredActiveLoans.length === 1 ? '' : 's'
       } to CSV (${filename}).`,
     );
 
@@ -259,8 +319,11 @@ const [renewDueDate, setRenewDueDate] =
       entity_id: null,
       details: {
         filename,
-        row_count: activeLoans.length,
-        filters: {},
+        row_count: filteredActiveLoans.length,
+        filters: {
+          search: activeLoanSearch.trim(),
+          status: activeLoanStatusFilter,
+        },
       },
     });
   }
@@ -826,14 +889,18 @@ const handleRenew = (loan: LoanWithDetails) => {
         <Card>
           <CardHeader
             title="Active Loans"
-            subtitle={`${activeLoans.length} active loans`}
+            subtitle={
+              hasActiveLoanFilters
+                ? `${filteredActiveLoans.length} of ${activeLoans.length} active loans`
+                : `${activeLoans.length} active loans`
+            }
             action={
               <Button
                 type="button"
                 size="sm"
                 variant="secondary"
                 onClick={handleExportActiveLoans}
-                disabled={activeLoans.length === 0}
+                disabled={filteredActiveLoans.length === 0}
               >
                 <Download className="h-4 w-4" />
                 Export CSV
@@ -841,13 +908,53 @@ const handleRenew = (loan: LoanWithDetails) => {
             }
           />
           <CardBody className="p-0">
+            <div className="flex flex-col gap-3 border-b border-gray-100 p-5 sm:flex-row">
+              <div className="relative flex-1">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                  <Search className="h-4 w-4 text-gray-400" />
+                </div>
+                <input
+                  type="text"
+                  className="input pl-10"
+                  placeholder="Search by book title, accession no., member name or code..."
+                  value={activeLoanSearch}
+                  onChange={(e) => {
+                    setActiveLoanSearch(e.target.value);
+                    setActiveLoansPage(1);
+                  }}
+                  aria-label="Search active loans"
+                />
+              </div>
+              <select
+                className="input sm:w-48"
+                value={activeLoanStatusFilter}
+                onChange={(e) => {
+                  setActiveLoanStatusFilter(
+                    e.target.value as 'all' | 'active' | 'overdue',
+                  );
+                  setActiveLoansPage(1);
+                }}
+                aria-label="Filter active loans by status"
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="overdue">Overdue</option>
+              </select>
+            </div>
             {activeLoans.length === 0 ? (
               <EmptyState
                 icon={CheckCircle}
                 title="No active loans"
                 description="All issued books have been returned."
               />
+            ) : filteredActiveLoans.length === 0 ? (
+              <EmptyState
+                icon={Search}
+                title="No matching loans"
+                description="Try a different search term or status filter."
+              />
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[850px] text-left text-sm">
                   <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
@@ -863,7 +970,7 @@ const handleRenew = (loan: LoanWithDetails) => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {activeLoans.map((loan) => {
+                    {paginatedActiveLoans.map((loan) => {
                       const todayDate = localCalendarDate();
                       const isOverdue =
                         loan.due_date.slice(0, 10) <
@@ -948,6 +1055,77 @@ const handleRenew = (loan: LoanWithDetails) => {
                   </tbody>
                 </table>
               </div>
+              {filteredActiveLoans.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-4">
+                  <p className="text-sm text-gray-500">
+                    Showing {(currentActiveLoansPage - 1) * activeLoansPageSize + 1}–
+                    {Math.min(
+                      currentActiveLoansPage * activeLoansPageSize,
+                      filteredActiveLoans.length,
+                    )}{' '}
+                    of {filteredActiveLoans.length} results
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm text-gray-600">
+                      Rows per page
+                      <select
+                        className="input w-auto"
+                        value={activeLoansPageSize}
+                        onChange={(e) => {
+                          setActiveLoansPageSize(
+                            Number(e.target.value) as ActiveLoansPageSize,
+                          );
+                          setActiveLoansPage(1);
+                        }}
+                        aria-label="Rows per page"
+                      >
+                        {ACTIVE_LOANS_PAGE_SIZE_OPTIONS.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        setActiveLoansPage((page) =>
+                          Math.max(1, page - 1),
+                        )
+                      }
+                      disabled={processing || currentActiveLoansPage <= 1}
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+                    <span className="text-sm text-gray-600">
+                      Page {currentActiveLoansPage} of {totalActiveLoanPages}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        setActiveLoansPage((page) =>
+                          Math.min(totalActiveLoanPages, page + 1),
+                        )
+                      }
+                      disabled={
+                        processing ||
+                        currentActiveLoansPage >= totalActiveLoanPages
+                      }
+                      aria-label="Next page"
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
           </CardBody>
         </Card>
