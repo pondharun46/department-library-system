@@ -51,13 +51,10 @@ export function StudentDashboardPage({
   const [error, setError] = useState('');
 
   /*
-   * The student navigation is provided by AppLayout.
-   *
-   * onNavigate remains part of the component contract because
-   * App.tsx supplies it when rendering the student dashboard.
-   * Navigation itself is handled by the existing sidebar.
+   * The student navigation is provided by AppLayout and the sidebar.
+   * onNavigate is used by the Issued Books stat below to jump
+   * straight to the member's My Loans self-service view.
    */
-  void onNavigate;
 
   useEffect(() => {
     async function loadDashboard() {
@@ -355,7 +352,12 @@ export function StudentDashboardPage({
       {/* Statistics */}
       <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {/* Issued Books */}
-        <div className="rounded-xl border border-gray-200 bg-white p-6">
+        <button
+          type="button"
+          onClick={() => onNavigate('my-loans')}
+          className="rounded-xl border border-gray-200 bg-white p-6 text-left transition hover:border-primary-300 hover:shadow-sm"
+          title="View My Loans"
+        >
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-gray-500">
@@ -365,13 +367,17 @@ export function StudentDashboardPage({
               <p className="mt-2 text-3xl font-semibold text-gray-900">
                 {stats.issuedBooks}
               </p>
+
+              <p className="mt-1 text-xs font-medium text-primary-700">
+                View My Loans
+              </p>
             </div>
 
             <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
               <BookOpen className="h-5 w-5" />
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Overdue Books */}
         <div className="rounded-xl border border-gray-200 bg-white p-6">

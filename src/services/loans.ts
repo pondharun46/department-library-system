@@ -126,7 +126,23 @@ function normalizeLoanError(error: unknown, fallback: string): Error {
 
   if (message.includes('maximum renewal limit reached')) {
     return new Error(
-      'This loan has reached the maximum renewal limit and cannot be renewed again. Process the return instead.'
+      'This loan has reached the maximum renewal limit and cannot be renewed again.'
+    );
+  }
+
+  if (message.includes('only renew your own loans')) {
+    return new Error('You can only renew your own loans.');
+  }
+
+  if (message.includes('no active library membership')) {
+    return new Error(
+      'You do not have an active library membership. Please contact the librarian.'
+    );
+  }
+
+  if (message.includes('only active loans can be renewed')) {
+    return new Error(
+      'Only active loans can be renewed. This loan may already be closed.'
     );
   }
 
@@ -332,6 +348,133 @@ export async function getLoanHistory(): Promise<LoanWithDetails[]> {
   return mapVisibleLoans(
     (data ?? []) as unknown as LoanQueryRow[]
   );
+}
+
+const LOAN_DETAILS_SELECT =
+  '*, member:members(*, profile:profiles(*)), book_copy:book_copies(*, book:books(*))';
+
+/**
+ * Resolves the caller's own membership id from the authenticated
+ * session. The member id is derived server-side identity only
+ * (members.profile_id = auth.uid()) -- never accepted from the client
+ * or URL -- and RLS scopes the loans query to the same rows.
+ */
+async function getOwnMemberId(): Promise<string> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error('You must be signed in to view your loans.');
+  }
+
+  const { data, error } = await supabase
+    .from('members')
+    .select('id')
+    .eq('profile_id', user.id)
+    .maybeSingle();
+
+  if (error) {
+    throw normalizeLoanError(error, 'Unable to load your membership.');
+  }
+
+  if (!data) {
+    throw new Error(
+      'No library membership is linked to your account. Please contact the librarian.'
+    );
+  }
+
+  return (data as { id: string }).id;
+}
+
+/** The signed-in member's currently issued books (active + overdue). */
+export async function getMyLoans(): Promise<LoanWithDetails[]> {
+  const memberId = await getOwnMemberId();
+
+  const { data, error } = await supabase
+    .from('loans')
+    .select(LOAN_DETAILS_SELECT)
+    .eq('member_id', memberId)
+    .in('status', ['active', 'overdue'])
+    .order('due_date', { ascending: true });
+
+  if (error) {
+    throw normalizeLoanError(error, 'Unable to load your loans.');
+  }
+
+  return mapVisibleLoans((data ?? []) as unknown as LoanQueryRow[]);
+}
+
+/** The signed-in member's returned/lost loan history (most recent first). */
+export async function getMyLoanHistory(): Promise<LoanWithDetails[]> {
+  const memberId = await getOwnMemberId();
+
+  const { data, error } = await supabase
+    .from('loans')
+    .select(LOAN_DETAILS_SELECT)
+    .eq('member_id', memberId)
+    .in('status', ['returned', 'lost'])
+    .order('returned_at', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    throw normalizeLoanError(error, 'Unable to load your loan history.');
+  }
+
+  return mapVisibleLoans((data ?? []) as unknown as LoanQueryRow[]);
+}
+
+export interface SelfRenewResult {
+  renewal_count: number;
+  max_renewals: number;
+  /** Server-computed new due date (YYYY-MM-DD). */
+  new_due_date: string;
+}
+
+/**
+ * Renews one of the caller's own loans via the self_renew_book RPC.
+ * The new due date is computed server-side (current due date or today,
+ * whichever is later, plus library_settings.loan_duration_days); the
+ * client never supplies a date. Ownership and the renewal limit are
+ * enforced in the RPC, not just in the UI.
+ */
+export async function selfRenewBook(
+  loanId: string
+): Promise<SelfRenewResult> {
+  const { data, error } = await supabase.rpc('self_renew_book', {
+    p_loan_id: loanId,
+  });
+
+  if (error) {
+    throw normalizeLoanError(error, 'Unable to renew this book.');
+  }
+
+  const result = (data ?? {}) as Record<string, unknown>;
+
+  const summary: SelfRenewResult = {
+    renewal_count:
+      typeof result.renewal_count === 'number' ? result.renewal_count : 0,
+    max_renewals:
+      typeof result.max_renewals === 'number' ? result.max_renewals : 0,
+    new_due_date:
+      typeof result.new_due_date === 'string'
+        ? result.new_due_date.slice(0, 10)
+        : '',
+  };
+
+  await createAuditLog({
+    action: 'self_renew_book',
+    entity_type: 'loan',
+    entity_id: loanId,
+    details: {
+      new_due_date: summary.new_due_date || null,
+      renewal_count: summary.renewal_count,
+      max_renewals: summary.max_renewals,
+    },
+  });
+
+  return summary;
 }
 
 export async function issueBook(

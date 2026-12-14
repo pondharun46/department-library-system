@@ -33,6 +33,7 @@ export type ViewId =
   | 'reservations'
   | 'fines'
   | 'overdue-books'
+  | 'my-loans'
   | 'notifications'
   | 'reports'
   | 'lab-manual'
@@ -329,6 +330,30 @@ export interface LoanWithDetails extends Loan {
   book_copy: BookCopy & {
     book: Book;
   };
+}
+
+/**
+ * Per-user notification preferences, persisted in the
+ * `notification_settings` table (keyed by profile id).
+ *
+ * A missing row means every preference is enabled: the backend senders
+ * (due-date reminders, fine notices, reservation holds) treat
+ * "no row" as opted in and only skip users with an explicit `false`.
+ */
+export interface NotificationSettings {
+  user_id: string;
+  fine_notifications: boolean;
+  due_date_reminders: boolean;
+  reservation_notifications: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Fields a member may change on their own notification settings. */
+export interface NotificationSettingsUpdate {
+  fine_notifications?: boolean;
+  due_date_reminders?: boolean;
+  reservation_notifications?: boolean;
 }
 
 export type ReservationStatus =

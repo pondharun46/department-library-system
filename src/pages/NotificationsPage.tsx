@@ -3,24 +3,66 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import {
+  getNotificationSettings,
   getNotifications,
   markAllNotificationsAsRead,
   markNotificationAsRead,
+  updateNotificationSettings,
+  DEFAULT_NOTIFICATION_SETTINGS,
   type Notification,
 } from '@/services/notifications';
+import type { NotificationSettings } from '@/types';
 import {
   Bell,
   Check,
   CheckCheck,
   AlertCircle,
   Info,
+  Settings2,
 } from 'lucide-react';
+
+type NotificationPreferenceKey =
+  | 'due_date_reminders'
+  | 'fine_notifications'
+  | 'reservation_notifications';
+
+const PREFERENCE_OPTIONS: Array<{
+  key: NotificationPreferenceKey;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: 'due_date_reminders',
+    label: 'Due date reminders',
+    description:
+      'Warnings before a book is due and when it becomes overdue.',
+  },
+  {
+    key: 'fine_notifications',
+    label: 'Fine notifications',
+    description: 'Notices about fines charged to your account.',
+  },
+  {
+    key: 'reservation_notifications',
+    label: 'Reservation available',
+    description:
+      'Alerts when a reserved book is held ready for pickup.',
+  },
+];
 
 export function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
+
+  const [preferences, setPreferences] =
+    useState<NotificationSettings | null>(null);
+  const [preferencesError, setPreferencesError] = useState<string | null>(
+    null
+  );
+  const [preferencesSavingKey, setPreferencesSavingKey] =
+    useState<NotificationPreferenceKey | null>(null);
 
   async function loadNotifications() {
     try {
@@ -87,8 +129,69 @@ export function NotificationsPage() {
     }
   }
 
+  async function handlePreferenceToggle(
+    key: NotificationPreferenceKey,
+    checked: boolean
+  ) {
+    const previous = preferences;
+
+    // Optimistic update; roll back if the save fails.
+    setPreferences((current) =>
+      current ? { ...current, [key]: checked } : current
+    );
+    setPreferencesSavingKey(key);
+    setPreferencesError(null);
+
+    try {
+      const saved = await updateNotificationSettings({ [key]: checked });
+      setPreferences(saved);
+    } catch (err) {
+      setPreferences(previous);
+      setPreferencesError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to save notification preferences.'
+      );
+    } finally {
+      setPreferencesSavingKey(null);
+    }
+  }
+
   useEffect(() => {
     loadNotifications();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPreferences() {
+      try {
+        const data = await getNotificationSettings();
+        if (!cancelled) {
+          setPreferences(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPreferences({
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            user_id: '',
+            created_at: '',
+            updated_at: '',
+          });
+          setPreferencesError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load notification preferences.'
+          );
+        }
+      }
+    }
+
+    void loadPreferences();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const unreadCount = notifications.filter(
@@ -136,6 +239,70 @@ export function NotificationsPage() {
           </button>
         )}
       </div>
+
+      <Card>
+        <CardHeader
+          title="Notification preferences"
+          subtitle="Choose which notifications you receive. Changes are saved automatically."
+          action={<Settings2 className="h-5 w-5 text-gray-400" />}
+        />
+
+        <CardBody>
+          {preferencesError && (
+            <div className="mb-4 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              <AlertCircle className="h-5 w-5 shrink-0" />
+              <span>{preferencesError}</span>
+            </div>
+          )}
+
+          {!preferences ? (
+            <div className="flex justify-center py-8">
+              <Spinner />
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {PREFERENCE_OPTIONS.map((option) => {
+                const checked = preferences[option.key];
+                const saving = preferencesSavingKey === option.key;
+
+                return (
+                  <div
+                    key={option.key}
+                    className="flex items-center justify-between gap-4 py-4"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">
+                        {option.label}
+                      </p>
+                      <p className="mt-0.5 text-sm text-gray-500">
+                        {option.description}
+                      </p>
+                    </div>
+
+                    <label className="relative inline-flex shrink-0 cursor-pointer items-center">
+                      <input
+                        type="checkbox"
+                        className="peer sr-only"
+                        checked={checked}
+                        disabled={saving}
+                        aria-label={option.label}
+                        onChange={(event) =>
+                          void handlePreferenceToggle(
+                            option.key,
+                            event.target.checked
+                          )
+                        }
+                      />
+                      <span className="h-6 w-11 rounded-full bg-gray-200 transition peer-checked:bg-primary-600 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-disabled:opacity-50" />
+                      <span className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       <Card>
         <CardHeader
