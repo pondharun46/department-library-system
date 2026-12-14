@@ -21,7 +21,7 @@ import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { downloadCsv } from '@/lib/csv';
 import { createAuditLog } from '@/services/auditLogs';
 import { getMembers } from '@/services/members';
-import { getBooks } from '@/services/books';
+import { createBookCopy, getBooks } from '@/services/books';
 import {
   getActiveLoans,
   getLoanHistory,
@@ -98,6 +98,12 @@ const [renewDueDate, setRenewDueDate] =
   // Amount decided manually by the librarian.
   // This is intentionally NOT calculated automatically.
   const [librarianCharge, setLibrarianCharge] = useState('');
+  // Replacement verification state (only used when resolution === 'replace').
+  const [replacementVerified, setReplacementVerified] = useState(false);
+  const [replacementAccession, setReplacementAccession] = useState('');
+  const [replacementBarcode, setReplacementBarcode] = useState('');
+  const [replacementLocation, setReplacementLocation] = useState('');
+  const [replacementPriceInput, setReplacementPriceInput] = useState('');
   const renewDialogRef = useAccessibleModal(
     renewLoan !== null,
     () => {
@@ -384,6 +390,13 @@ const handleReturn = (loan: LoanWithDetails) => {
   setReturnCondition('good');
   setReturnResolution(null);
   setLibrarianCharge('');
+  setReplacementVerified(false);
+  setReplacementAccession('');
+  setReplacementBarcode('');
+  setReplacementLocation(loan.book_copy.location ?? '');
+  setReplacementPriceInput(
+    String(loan.book_copy.replacement_price ?? 0)
+  );
   setError('');
   setSuccess('');
 };
@@ -460,11 +473,22 @@ const handleRenew = (loan: LoanWithDetails) => {
     librarianCharge.trim() !== '' &&
     Number.isFinite(enteredChargeAmount) &&
     enteredChargeAmount > 0;
+  const requiresReplacementVerification =
+    requiresResolution && returnResolution === 'replace';
+  const enteredReplacementPrice = Number(replacementPriceInput);
+  const hasValidReplacementDetails =
+    !requiresReplacementVerification ||
+    (replacementVerified &&
+      replacementAccession.trim() !== '' &&
+      (replacementPriceInput.trim() === '' ||
+        (Number.isFinite(enteredReplacementPrice) &&
+          enteredReplacementPrice >= 0)));
   const canConfirmReturn =
     !processing &&
     returnLoan !== null &&
     (!requiresResolution || returnResolution !== null) &&
-    (!requiresLibrarianAmount || hasValidLibrarianAmount);
+    (!requiresLibrarianAmount || hasValidLibrarianAmount) &&
+    hasValidReplacementDetails;
   const confirmReturn = async () => {
     if (!returnLoan || !currentUser) return;
     if (
@@ -484,6 +508,26 @@ const handleRenew = (loan: LoanWithDetails) => {
         'Please enter the amount decided by the librarian.'
       );
       return;
+    }
+    if (requiresReplacementVerification) {
+      if (!replacementVerified) {
+        setError(
+          'Please confirm that the replacement copy has been received and verified.'
+        );
+        return;
+      }
+      if (replacementAccession.trim() === '') {
+        setError('Please enter the replacement copy accession number.');
+        return;
+      }
+      if (
+        replacementPriceInput.trim() !== '' &&
+        !(Number.isFinite(enteredReplacementPrice) &&
+          enteredReplacementPrice >= 0)
+      ) {
+        setError('Replacement price must be zero or greater.');
+        return;
+      }
     }
     setProcessing(true);
     setError('');
@@ -506,7 +550,76 @@ const handleRenew = (loan: LoanWithDetails) => {
         typeof resultRecord?.fine_amount === 'number'
           ? resultRecord.fine_amount
           : 0;
-      if (returnCondition === 'minor_damage') {
+      // Replacement verification: the return above has already closed
+      // the loan; now register the verified replacement copy.
+      let replacementCopyCreated = false;
+      let replacementCopyError: string | null = null;
+      if (requiresReplacementVerification) {
+        try {
+          const replacementCopy = await createBookCopy(
+            returnLoan.book_copy.book_id,
+            {
+              accession_number: replacementAccession.trim(),
+              barcode: replacementBarcode.trim() || null,
+              status: 'available',
+              condition: 'new',
+              replacement_price:
+                replacementPriceInput.trim() === ''
+                  ? getBookReferencePrice(returnLoan)
+                  : enteredReplacementPrice,
+              location: replacementLocation.trim() || null,
+              acquired_date: localCalendarDate(),
+            },
+          );
+          replacementCopyCreated = true;
+
+          await createAuditLog({
+            action: 'verify_replacement_copy',
+            entity_type: 'book_copy',
+            entity_id: replacementCopy.id,
+            details: {
+              loan_id: returnLoan.id,
+              book_id: returnLoan.book_copy.book_id,
+              condition: returnCondition,
+              replaced_copy_id: returnLoan.book_copy.id,
+              replacement_accession_number:
+                replacementCopy.accession_number,
+              replacement_barcode: replacementCopy.barcode,
+              replacement_price: replacementCopy.replacement_price,
+              location: replacementCopy.location,
+            },
+          });
+        } catch (cause) {
+          replacementCopyError =
+            cause instanceof Error
+              ? cause.message
+              : 'Failed to create the replacement copy.';
+          void createAuditLog({
+            action: 'replacement_copy_pending',
+            entity_type: 'loan',
+            entity_id: returnLoan.id,
+            details: {
+              condition: returnCondition,
+              replaced_copy_id: returnLoan.book_copy.id,
+              attempted_accession_number:
+                replacementAccession.trim(),
+              error: replacementCopyError,
+            },
+          });
+        }
+      }
+      if (replacementCopyCreated) {
+        setSuccess(
+          `Book return processed. Replacement copy ${replacementAccession.trim()} verified and added to the catalog as available.`,
+        );
+      } else if (
+        requiresReplacementVerification &&
+        replacementCopyError
+      ) {
+        setError(
+          `Return processed, but the replacement copy could not be created: ${replacementCopyError} Add it from Books > Copies for this title.`,
+        );
+      } else if (returnCondition === 'minor_damage') {
         setSuccess(
           `Book return processed. Librarian-assessed amount: ₹${enteredChargeAmount.toFixed(
             2
@@ -556,6 +669,11 @@ const handleRenew = (loan: LoanWithDetails) => {
       setReturnCondition('good');
       setReturnResolution(null);
       setLibrarianCharge('');
+      setReplacementVerified(false);
+      setReplacementAccession('');
+      setReplacementBarcode('');
+      setReplacementLocation('');
+      setReplacementPriceInput('');
       await loadData();
     } catch (cause) {
       setError(
@@ -1708,23 +1826,118 @@ const handleRenew = (loan: LoanWithDetails) => {
                   </div>
                   {/* REPLACEMENT */}
                   {returnResolution === 'replace' && (
-                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
-                      <p className="text-sm font-semibold text-blue-900">
-                        Replacement required
-                      </p>
-                      <p className="mt-1 text-sm text-blue-800">
-                        The student must provide the replacement
-                        book. The librarian should verify the
-                        replacement before completing the return.
-                      </p>
-                      <div className="mt-3 rounded-md bg-white p-3 border border-blue-100">
-                        <p className="text-sm font-medium text-gray-900">
-                          Replacement received
+                    <div className="space-y-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                      <div>
+                        <p className="text-sm font-semibold text-blue-900">
+                          Replacement verification
                         </p>
-                        <p className="mt-1 text-xs text-gray-500">
-                          Replacement verification will be handled
-                          when we complete the replacement workflow.
+                        <p className="mt-1 text-sm text-blue-800">
+                          Verify the replacement copy received from
+                          the student, then enter its catalog
+                          details. The damaged or lost copy will be
+                          closed and this new copy added as
+                          available.
                         </p>
+                      </div>
+                      <label className="flex items-start gap-3 rounded-md border border-blue-100 bg-white p-3">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4 shrink-0"
+                          checked={replacementVerified}
+                          onChange={(e) =>
+                            setReplacementVerified(e.target.checked)
+                          }
+                          disabled={processing}
+                        />
+                        <span>
+                          <span className="block text-sm font-medium text-gray-900">
+                            Replacement received and verified{' '}
+                            <span className="text-error-600">*</span>
+                          </span>
+                          <span className="mt-1 block text-xs text-gray-500">
+                            Confirm the physical book was inspected
+                            and matches this title.
+                          </span>
+                        </span>
+                      </label>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            New Accession Number{' '}
+                            <span className="text-error-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            className="input"
+                            placeholder="e.g. ACC-1024"
+                            value={replacementAccession}
+                            onChange={(e) =>
+                              setReplacementAccession(e.target.value)
+                            }
+                            disabled={processing}
+                          />
+                          <p className="mt-1 text-xs text-gray-500">
+                            Must be unique. Replaces:{' '}
+                            {returnLoan.book_copy.accession_number}
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            Barcode
+                          </label>
+                          <input
+                            type="text"
+                            className="input"
+                            placeholder="Optional"
+                            value={replacementBarcode}
+                            onChange={(e) =>
+                              setReplacementBarcode(e.target.value)
+                            }
+                            disabled={processing}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            Location
+                          </label>
+                          <input
+                            type="text"
+                            className="input"
+                            placeholder="Optional"
+                            value={replacementLocation}
+                            onChange={(e) =>
+                              setReplacementLocation(e.target.value)
+                            }
+                            disabled={processing}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            Replacement Price
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
+                              ₹
+                            </span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              className="input pl-8"
+                              value={replacementPriceInput}
+                              onChange={(e) =>
+                                setReplacementPriceInput(
+                                  e.target.value,
+                                )
+                              }
+                              disabled={processing}
+                            />
+                          </div>
+                          <p className="mt-1 text-xs text-gray-500">
+                            Defaults to replaced copy price: ₹
+                            {getBookReferencePrice(returnLoan).toFixed(2)}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   )}

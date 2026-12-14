@@ -104,6 +104,21 @@ function normalizeLoanError(error: unknown, fallback: string): Error {
     );
   }
 
+  if (code === '23505' || message.includes('duplicate key')) {
+    if (message.includes('accession')) {
+      return new Error('That accession number is already in use.');
+    }
+    if (message.includes('barcode')) {
+      return new Error('That barcode is already in use.');
+    }
+  }
+
+  if (message.includes('replacement resolution cannot have a charge')) {
+    return new Error(
+      'Replacement resolution cannot have a charge. Choose Charge or remove the amount.'
+    );
+  }
+
   if (message.includes('copy is not issued')) {
     return new Error(
       'This copy is no longer marked as issued. Refresh the active loans list.'
