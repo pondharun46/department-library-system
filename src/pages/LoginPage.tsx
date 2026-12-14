@@ -297,11 +297,15 @@ export function LoginPage() {
                 <button
                   type="button"
                   className="text-xs font-medium text-primary-600 hover:text-primary-800"
-                  onClick={() =>
-                    setFormError(
-                      'Password reset is not yet available. Please contact your administrator.',
-                    )
-                  }
+                  onClick={() => {
+                    setFormError('');
+                    clearError();
+                    window.location.hash = email.trim()
+                      ? `forgot-password?email=${encodeURIComponent(
+                          email.trim(),
+                        )}`
+                      : 'forgot-password';
+                  }}
                 >
                   Forgot password?
                 </button>

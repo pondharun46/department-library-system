@@ -6,6 +6,8 @@ import { LabManualPage } from '@/pages/LabManualPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { PasswordSetupPage } from '@/pages/PasswordSetupPage';
 import { InvitationAcceptancePage } from '@/pages/InvitationAcceptancePage';
+import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { StudentDashboardPage } from '@/pages/StudentDashboardPage';
 import { StudentLoginPage } from '@/pages/StudentLoginPage';
 import { DashboardPage } from '@/pages/DashboardPage';
@@ -78,12 +80,70 @@ function parseInvitationRouteFromHash(hash: string): InvitationRouteState {
   };
 }
 
+interface PasswordResetRouteState {
+  isForgotPasswordRoute: boolean;
+  isResetPasswordRoute: boolean;
+  hasAuthError: boolean;
+  tokenHash: string;
+  email: string;
+}
+
+const EMPTY_PASSWORD_RESET_ROUTE: PasswordResetRouteState = {
+  isForgotPasswordRoute: false,
+  isResetPasswordRoute: false,
+  hasAuthError: false,
+  tokenHash: '',
+  email: '',
+};
+
+function parsePasswordResetRouteFromHash(
+  hash: string,
+): PasswordResetRouteState {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  const queryIndex = raw.indexOf('?');
+  const route = queryIndex >= 0 ? raw.slice(0, queryIndex) : raw;
+
+  const params = new URLSearchParams(
+    queryIndex >= 0 ? raw.slice(queryIndex + 1) : '',
+  );
+
+  if (route === 'forgot-password') {
+    return {
+      ...EMPTY_PASSWORD_RESET_ROUTE,
+      isForgotPasswordRoute: true,
+      email: params.get('email')?.trim() ?? '',
+    };
+  }
+
+  if (route === 'reset-password') {
+    return {
+      ...EMPTY_PASSWORD_RESET_ROUTE,
+      isResetPasswordRoute: true,
+      // Supabase appends #error=...&error_description=... to redirectTo
+      // when the recovery link is expired or invalid.
+      hasAuthError: params.has('error'),
+      tokenHash: params.get('token_hash')?.trim() ?? '',
+    };
+  }
+
+  return EMPTY_PASSWORD_RESET_ROUTE;
+}
+
+function clearHashRoute() {
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${window.location.search}`,
+  );
+}
+
 export default function App() {
   const {
     session,
     profile,
     loading,
     logout,
+    isPasswordRecovery,
   } = useAuth();
 
   const [activeView, setActiveView] =
@@ -104,13 +164,26 @@ export default function App() {
     });
   }, []);
 
+  const [passwordResetRoute, setPasswordResetRoute] =
+    useState<PasswordResetRouteState>(() =>
+      parsePasswordResetRouteFromHash(window.location.hash),
+    );
+
+  const handlePasswordResetExit = useCallback(() => {
+    clearHashRoute();
+    setPasswordResetRoute(EMPTY_PASSWORD_RESET_ROUTE);
+  }, []);
+
   useEffect(() => {
-    const syncInvitationRoute = () => {
+    const syncHashRoutes = () => {
       setInvitationRoute(parseInvitationRouteFromHash(window.location.hash));
+      setPasswordResetRoute(
+        parsePasswordResetRouteFromHash(window.location.hash),
+      );
     };
 
-    window.addEventListener('hashchange', syncInvitationRoute);
-    return () => window.removeEventListener('hashchange', syncInvitationRoute);
+    window.addEventListener('hashchange', syncHashRoutes);
+    return () => window.removeEventListener('hashchange', syncHashRoutes);
   }, []);
 
   /* ---------------------------------------------------------------------- */
@@ -145,6 +218,29 @@ export default function App() {
     );
   }
 
+  // Password recovery landing: rendered before the auth loading check and
+  // dashboard so a recovery session never drops the user straight into the
+  // application. Token-hash links (template-generated) are verified
+  // explicitly; implicit-flow links establish the session automatically and
+  // fire PASSWORD_RECOVERY in useAuth.
+  if (
+    passwordResetRoute.isResetPasswordRoute ||
+    (isPasswordRecovery &&
+      !passwordResetRoute.isForgotPasswordRoute &&
+      !invitationRoute.isInvitationRoute)
+  ) {
+    return (
+      <ResetPasswordPage
+        tokenHash={
+          passwordResetRoute.hasAuthError
+            ? undefined
+            : passwordResetRoute.tokenHash || undefined
+        }
+        onReturnToSignIn={handlePasswordResetExit}
+      />
+    );
+  }
+
   /* ---------------------------------------------------------------------- */
   /* LOADING                                                                 */
   /* ---------------------------------------------------------------------- */
@@ -162,6 +258,15 @@ export default function App() {
   /* ---------------------------------------------------------------------- */
 
   if (!session || !profile) {
+    if (passwordResetRoute.isForgotPasswordRoute) {
+      return (
+        <ForgotPasswordPage
+          initialEmail={passwordResetRoute.email}
+          onReturnToSignIn={handlePasswordResetExit}
+        />
+      );
+    }
+
     if (
       pathname === '/student-login' ||
       pathname === '/student-dashboard' ||

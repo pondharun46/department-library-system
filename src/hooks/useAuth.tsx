@@ -22,6 +22,7 @@ interface AuthContextValue {
   session: Session | null;
   loading: boolean;
   error: string | null;
+  isPasswordRecovery: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   clearError: () => void;
@@ -48,6 +49,9 @@ export function AuthProvider({
 
   const [error, setError] =
     useState<string | null>(null);
+
+  const [isPasswordRecovery, setIsPasswordRecovery] =
+    useState(false);
 
   const loadedUserIdRef = useRef<string | null>(null);
   const profileRef = useRef<Profile | null>(null);
@@ -207,6 +211,12 @@ export function AuthProvider({
           return;
         }
 
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+        } else if (event === 'SIGNED_OUT') {
+          setIsPasswordRecovery(false);
+        }
+
         if (!newSession?.user) {
           authGenerationRef.current += 1;
           clearPendingTimers();
@@ -216,6 +226,7 @@ export function AuthProvider({
           inFlightUserIdRef.current = null;
           setSession(null);
           setProfile(null);
+          setIsPasswordRecovery(false);
           setLoading(false);
           return;
         }
@@ -376,6 +387,7 @@ export function AuthProvider({
       currentSessionUserIdRef.current = null;
       inFlightUserIdRef.current = null;
       setError(null);
+      setIsPasswordRecovery(false);
 
       try {
         await signOut();
@@ -404,6 +416,7 @@ export function AuthProvider({
     session,
     loading,
     error,
+    isPasswordRecovery,
     signIn,
     logout,
     clearError,
