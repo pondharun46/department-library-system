@@ -311,7 +311,7 @@ export async function getActiveLoans(): Promise<LoanWithDetails[]> {
   const { data, error } = await supabase
     .from('loans')
     .select(
-      '*, member:members(*, profile:profiles(*)), book_copy:book_copies(*, book:books(*))'
+      '*, member:members(*, profile:profiles(*)), book_copy:book_copies!loans_book_copy_id_fkey(*, book:books(*))'
     )
     .in('status', ['active', 'overdue'])
     .order('issued_at', { ascending: false });
@@ -332,7 +332,7 @@ export async function getLoanHistory(): Promise<LoanWithDetails[]> {
   const { data, error } = await supabase
     .from('loans')
     .select(
-      '*, member:members(*, profile:profiles(*)), book_copy:book_copies(*, book:books(*))'
+      '*, member:members(*, profile:profiles(*)), book_copy:book_copies!loans_book_copy_id_fkey(*, book:books(*))'
     )
     .in('status', ['returned', 'lost'])
     .order('returned_at', { ascending: false })
@@ -351,7 +351,7 @@ export async function getLoanHistory(): Promise<LoanWithDetails[]> {
 }
 
 const LOAN_DETAILS_SELECT =
-  '*, member:members(*, profile:profiles(*)), book_copy:book_copies(*, book:books(*))';
+  '*, member:members(*, profile:profiles(*)), book_copy:book_copies!loans_book_copy_id_fkey(*, book:books(*))';
 
 /**
  * Resolves the caller's own membership id from the authenticated
