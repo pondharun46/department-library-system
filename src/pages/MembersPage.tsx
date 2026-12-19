@@ -12,6 +12,8 @@ import {
   Pencil,
   UserPlus,
   RefreshCw,
+  Mail,
+  Trash2,
   X,
   BookOpen,
   UserX,
@@ -41,6 +43,7 @@ import {
   updateProfileRecord,
   provisionMember,
   setMemberActiveStatus,
+  deleteMember,
   reissueMemberInvitation,
   bulkImportStudents,
   CLIENT_BATCH_SIZE,
@@ -152,6 +155,8 @@ export function MembersPage() {
     useState<string | null>(null);
   const [reissuingInvitationProfileId, setReissuingInvitationProfileId] =
     useState<string | null>(null);
+  const [deletingMemberProfileId, setDeletingMemberProfileId] =
+    useState<string | null>(null);
 
   /*
    * Existing membership management remains available to
@@ -255,6 +260,50 @@ export function MembersPage() {
       );
     } finally {
       setChangingStatusProfileId(null);
+    }
+  };
+
+  const handleDeleteMember = async (
+    profile: ProfileWithMember,
+  ) => {
+    if (!canManageAccountStatus) {
+      setError('Only the Administrator can delete member accounts.');
+      return;
+    }
+
+    if (profile.role === 'admin') {
+      setError('The sole Administrator cannot be deleted.');
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Delete ${profile.full_name || profile.email}?\nThis permanently removes the user account, library membership, reservations, fines, notifications, and audit records. This action cannot be undone.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingMemberProfileId(profile.id);
+    setError('');
+    setNotice('');
+
+    try {
+      await deleteMember(profile.id);
+      setSelectedProfile((current) =>
+        current?.id === profile.id ? null : current,
+      );
+      showSuccess(
+        `${profile.full_name || profile.email} was deleted successfully.`,
+      );
+      await loadData();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to delete the member account.',
+      );
+    } finally {
+      setDeletingMemberProfileId(null);
     }
   };
 
@@ -448,7 +497,7 @@ export function MembersPage() {
 
       <Card>
         <CardBody>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_11rem_auto]">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_11rem_11rem_auto]">
             <input
               className="input"
               value={filters.query}
@@ -736,11 +785,7 @@ export function MembersPage() {
                                     void handleReissueInvitation(p)
                                   }
                                 >
-                                  {reissuingInvitationProfileId === p.id ? (
-                                    <RefreshCw className="h-4 w-4 animate-spin" />
-                                  ) : (
-                                    <RefreshCw className="h-4 w-4" />
-                                  )}
+                                  <Mail className="h-4 w-4" />
                                 </IconButton>
                               )}
 
@@ -752,6 +797,7 @@ export function MembersPage() {
                                       ? 'Deactivate account'
                                       : 'Reactivate account'
                                   }
+                                  disabled={changingStatus}
                                   onClick={() =>
                                     void handleMemberStatusChange(
                                       p,
@@ -764,6 +810,21 @@ export function MembersPage() {
                                     <UserX className="h-4 w-4" />
                                   ) : (
                                     <UserCheck className="h-4 w-4" />
+                                  )}
+                                </IconButton>
+                              )}
+
+                            {canManageAccountStatus &&
+                              !isAdministrator && (
+                                <IconButton
+                                  label="Delete member"
+                                  disabled={deletingMemberProfileId === p.id}
+                                  onClick={() => void handleDeleteMember(p)}
+                                >
+                                  {deletingMemberProfileId === p.id ? (
+                                    <RefreshCw className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-4 w-4" />
                                   )}
                                 </IconButton>
                               )}
@@ -1646,9 +1707,6 @@ function BulkImportStudentsEditor({
     setFormError('');
 
     try {
-      // Reuse the same RLS-protected member directory query used by the
-      // Members page. The Edge Function still performs authoritative
-      // duplicate checks for every batch to protect against concurrent edits.
       const existingProfiles = await getMembers();
       const existingEmails = new Set(
         existingProfiles
@@ -1800,8 +1858,6 @@ function BulkImportStudentsEditor({
         }));
 
         try {
-          // Set immediately before invoking the function. If the request
-          // fails without a response, its outcome is conservatively unknown.
           anyBatchAttempted = true;
           const batchResult = await bulkImportStudents(payloadRows);
 

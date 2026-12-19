@@ -58,6 +58,16 @@ export interface ManageMemberStatusResult {
   };
 }
 
+export interface DeleteMemberResult {
+  success: true;
+  deletedUser: {
+    id: string;
+    email: string | null;
+    role: string;
+  };
+  deletedMembershipId: string | null;
+}
+
 export type InvitationVerificationType = 'invite' | 'recovery';
 
 export interface ReissueInvitationResult {
@@ -552,6 +562,91 @@ export async function setMemberActiveStatus(
   });
 
   return result as ManageMemberStatusResult;
+}
+
+/**
+ * Permanently deletes a non-Administrator member account through the
+ * server-side `delete-member` Edge Function and records an audit log.
+ */
+export async function deleteMember(
+  profileId: string,
+): Promise<DeleteMemberResult> {
+  const {
+    data: sessionData,
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError) {
+    throw normalizeMemberError(
+      sessionError,
+      'Unable to verify your login session.',
+    );
+  }
+
+  if (!sessionData.session) {
+    throw new Error(
+      'You must be signed in as the Administrator to delete a member.',
+    );
+  }
+
+  const trimmedId = profileId.trim();
+  if (!trimmedId) {
+    throw new Error(
+      'A valid member profile is required.',
+    );
+  }
+
+  const { data, error } =
+    await supabase.functions.invoke(
+      'delete-member',
+      {
+        body: {
+          profileId: trimmedId,
+        },
+      },
+    );
+
+  if (error) {
+    throw new Error(
+      await getEdgeFunctionErrorMessage(
+        error,
+        'Unable to delete the member account.',
+      ),
+    );
+  }
+
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error(
+      'The server returned an invalid response.',
+    );
+  }
+
+  const result = data as Partial<DeleteMemberResult> & {
+    error?: unknown;
+  };
+
+  if (typeof result.error === 'string' && result.error.trim()) {
+    throw new Error(result.error.trim());
+  }
+
+  if (result.success !== true || !result.deletedUser?.id) {
+    throw new Error(
+      'The member account was not deleted successfully.',
+    );
+  }
+
+  await createAuditLog({
+    action: 'delete_member',
+    entity_type: 'profile',
+    entity_id: trimmedId,
+    details: {
+      email: result.deletedUser.email ?? null,
+      role: result.deletedUser.role,
+      deleted_membership_id: result.deletedMembershipId ?? null,
+    },
+  });
+
+  return result as DeleteMemberResult;
 }
 
 /**

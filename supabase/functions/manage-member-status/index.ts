@@ -204,30 +204,6 @@ export default {
           );
         }
 
-        /*
-         * If the requested state is already applied,
-         * return success without making unnecessary
-         * changes.
-         */
-        if (
-          targetProfile.is_active === isActive &&
-          (!membership ||
-            membership.is_active === isActive)
-        ) {
-          return Response.json({
-            success: true,
-            user: {
-              id: profileId,
-              isActive,
-            },
-            membership: {
-              id: membership?.id ?? null,
-              isActive:
-                membership?.is_active ??
-                isActive,
-            },
-          });
-        }
 
         /*
          * Supabase Auth does not expose a simple

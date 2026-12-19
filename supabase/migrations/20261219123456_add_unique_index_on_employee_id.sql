@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX idx_profiles_employee_id ON profiles (employee_id);
