@@ -2,7 +2,7 @@ import "@supabase/functions-js/edge-runtime.d.ts";
 
 import { withSupabase } from "@supabase/server";
 
-function errorResponse(
+function errorResponse( 
   message: string,
   status = 400,
   rollbackWarning?: string,

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Mail,
   Trash2,
+  KeyRound,
   X,
   BookOpen,
   UserX,
@@ -36,6 +37,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
 import { downloadCsv, parseCsvLines } from '@/lib/csv';
 import { getRoleLabel } from '@/lib/permissions';
+import { supabase } from '@/lib/supabase';
 import {
   getMembers,
   createMemberRecord,
@@ -73,6 +75,7 @@ interface BulkStudentRow {
   department: string;
   year: number | null;
   section: string;
+  dateOfBirth: string;
   errors: string[];
 }
 
@@ -144,6 +147,9 @@ export function MembersPage() {
   const [managingMember, setManagingMember] =
     useState<ProfileWithMember | null>(null);
 
+  const [changingPasswordProfile, setChangingPasswordProfile] =
+    useState<ProfileWithMember | null>(null);
+
   const [showAddMember, setShowAddMember] = useState(false);
   const [pendingInvitation, setPendingInvitation] =
     useState<PendingInvitation | null>(null);
@@ -158,14 +164,6 @@ export function MembersPage() {
   const [deletingMemberProfileId, setDeletingMemberProfileId] =
     useState<string | null>(null);
 
-  /*
-   * Existing membership management remains available to
-   * Administrator/Librarian so existing membership functionality
-   * is not unnecessarily broken.
-   *
-   * Complete account activation/deactivation is restricted
-   * to the Administrator.
-   */
   const canManageMembership = Boolean(
     currentUser &&
       ['admin', 'librarian'].includes(currentUser.role),
@@ -203,6 +201,11 @@ export function MembersPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const showSuccess = (message: string) => {
+    setError('');
+    setNotice(message);
+  };
 
   const handleMemberStatusChange = async (
     profile: ProfileWithMember,
@@ -392,11 +395,6 @@ export function MembersPage() {
       );
     });
   }, [allProfiles, filters]);
-
-  const showSuccess = (message: string) => {
-    setError('');
-    setNotice(message);
-  };
 
   function handleExportMembers() {
     if (profiles.length === 0) {
@@ -776,6 +774,18 @@ export function MembersPage() {
                             )}
 
                             {canManageAccountStatus &&
+                              !isAdministrator && (
+                                <IconButton
+                                  label="Change password"
+                                  onClick={() =>
+                                    setChangingPasswordProfile(p)
+                                  }
+                                >
+                                  <KeyRound className="h-4 w-4" />
+                                </IconButton>
+                              )}
+
+                            {canManageAccountStatus &&
                               !isAdministrator &&
                               p.is_active && (
                                 <IconButton
@@ -883,6 +893,17 @@ export function MembersPage() {
         />
       )}
 
+      {changingPasswordProfile && (
+        <ChangePasswordModal
+          profile={changingPasswordProfile}
+          onClose={() => setChangingPasswordProfile(null)}
+          onSuccess={(message) => {
+            setChangingPasswordProfile(null);
+            showSuccess(message);
+          }}
+        />
+      )}
+
       {editingProfile && (
         <ProfileEditor
           profile={editingProfile}
@@ -959,6 +980,137 @@ export function MembersPage() {
         />
       )}
     </div>
+  );
+}
+
+function ChangePasswordModal({
+  profile,
+  onClose,
+  onSuccess,
+}: {
+  profile: ProfileWithMember;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const [newPassword, setNewPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setWarning('');
+
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const { data, error: fnError } = await supabase.functions.invoke(
+        'admin-change-password',
+        {
+          body: {
+            userId: profile.id,
+            newPassword,
+          },
+        },
+      );
+
+      if (fnError) {
+        throw new Error(fnError.message || 'Failed to change password.');
+      }
+
+      const payload = (data ?? {}) as {
+        partialState?: boolean;
+        rollbackWarning?: string;
+        message?: string;
+      };
+
+      setNewPassword('');
+
+      if (payload.partialState && payload.rollbackWarning) {
+        setWarning(payload.rollbackWarning);
+        return;
+      }
+
+      onSuccess(
+        payload.message ||
+          `Password updated for ${profile.full_name || profile.email}.`,
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to change password.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Change Password"
+      onClose={saving ? () => undefined : onClose}
+      maxWidth="max-w-md"
+    >
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        className="space-y-4 p-5"
+      >
+        <p className="text-sm text-gray-600">
+          Set a new password for{' '}
+          <span className="font-medium text-primary-900">
+            {profile.full_name || profile.email}
+          </span>
+          . This action is recorded in audit logs.
+        </p>
+
+        {error && (
+          <Feedback
+            tone="error"
+            message={error}
+            onDismiss={() => setError('')}
+          />
+        )}
+
+        {warning && (
+          <div className="rounded-lg border border-warning-200 bg-warning-50 p-3 text-xs text-warning-800">
+            {warning}
+          </div>
+        )}
+
+        <Field label="New Password *">
+          <input
+            type="password"
+            className="input"
+            minLength={8}
+            required
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Minimum 8 characters"
+          />
+        </Field>
+
+        <div className="flex justify-end gap-3 pt-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={saving}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" loading={saving}>
+            Update Password
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -1219,6 +1371,7 @@ function AddMemberEditor({
     fullName: '',
     email: '',
     department: '',
+    dateOfBirth: '',
     registerNumber: '',
     year: '1',
     section: '',
@@ -1247,6 +1400,7 @@ function AddMemberEditor({
       const fullName = fields.fullName.trim();
       const email = fields.email.trim().toLowerCase();
       const department = fields.department.trim();
+      const dateOfBirth = fields.dateOfBirth.trim();
 
       if (!fullName) {
         throw new Error('Full name is required.');
@@ -1265,6 +1419,7 @@ function AddMemberEditor({
         email,
         role,
         department,
+        ...(dateOfBirth ? { dateOfBirth } : {}),
       };
 
       if (isStudent) {
@@ -1356,6 +1511,7 @@ function AddMemberEditor({
           <p className="mt-1 text-xs text-primary-700">
             The system automatically creates the login
             account, profile, and library membership.
+            Initial password defaults to DOB formatted as DDMMYYYY when valid.
           </p>
         </div>
 
@@ -1424,6 +1580,20 @@ function AddMemberEditor({
             }
             placeholder="Enter department"
           />
+        </Field>
+
+        <Field label="Date of Birth">
+          <input
+            className="input"
+            type="date"
+            value={fields.dateOfBirth}
+            onChange={(e) =>
+              setField('dateOfBirth', e.target.value)
+            }
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            Used to derive the initial DDMMYYYY password for first-time sign-in.
+          </p>
         </Field>
 
         {isStudent ? (
@@ -1855,6 +2025,7 @@ function BulkImportStudentsEditor({
           department: row.department,
           year: row.year as number,
           section: row.section,
+          ...(row.dateOfBirth ? { dateOfBirth: row.dateOfBirth } : {}),
         }));
 
         try {
@@ -2140,7 +2311,8 @@ function BulkImportStudentsEditor({
                   <p className="mt-1 text-xs text-primary-700">
                     Upload a CSV containing the student details.
                     The system will validate every row before
-                    any account is created.
+                    any account is created. Optional Date of Birth
+                    (DD-MM-YYYY or YYYY-MM-DD) sets the initial password as DDMMYYYY.
                   </p>
                 </div>
               </div>
@@ -2218,12 +2390,15 @@ function BulkImportStudentsEditor({
                     {header}
                   </span>
                 ))}
+                <span className="rounded-md border border-dashed border-gray-300 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                  Date of Birth (optional)
+                </span>
               </div>
 
               <p className="mt-3 text-xs text-gray-500">
                 Example:
                 <span className="ml-1 font-mono">
-                  Full Name,College Email,Register Number,Department,Year,Section
+                  Full Name,College Email,Register Number,Department,Year,Section,Date of Birth
                 </span>
               </p>
             </div>
@@ -2257,7 +2432,7 @@ function BulkImportStudentsEditor({
                 </div>
 
                 <div className="overflow-x-auto rounded-lg border border-gray-100">
-                  <table className="w-full min-w-[1000px] text-left text-sm">
+                  <table className="w-full min-w-[1050px] text-left text-sm">
                     <thead className="border-b border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
                       <tr>
                         <th className="px-4 py-3">Row</th>
@@ -2269,6 +2444,7 @@ function BulkImportStudentsEditor({
                         <th className="px-4 py-3">Department</th>
                         <th className="px-4 py-3">Year</th>
                         <th className="px-4 py-3">Section</th>
+                        <th className="px-4 py-3">DOB</th>
                         <th className="px-4 py-3">Validation</th>
                       </tr>
                     </thead>
@@ -2309,6 +2485,10 @@ function BulkImportStudentsEditor({
 
                           <td className="px-4 py-3 text-gray-600">
                             {row.section || '—'}
+                          </td>
+
+                          <td className="px-4 py-3 text-gray-600">
+                            {row.dateOfBirth || '—'}
                           </td>
 
                           <td className="px-4 py-3">
@@ -2681,6 +2861,10 @@ function parseStudentCsv(
     sectionIndex,
   ] = requiredIndexes;
 
+  const dobIndex = normalizedHeaders.findIndex((header) =>
+    ['date of birth', 'dob', 'date_of_birth'].includes(header),
+  );
+
   const seenEmails = new Set<string>();
   const seenRegisterNumbers = new Set<string>();
 
@@ -2711,6 +2895,9 @@ function parseStudentCsv(
 
       const section =
         columns[sectionIndex]?.trim() ?? '';
+
+      const dateOfBirth =
+        dobIndex === -1 ? '' : (columns[dobIndex]?.trim() ?? '');
 
       const parsedYear =
         yearText === ''
@@ -2792,6 +2979,7 @@ function parseStudentCsv(
         department,
         year: parsedYear,
         section,
+        dateOfBirth,
         errors,
       };
     });
@@ -3010,10 +3198,6 @@ function MemberEditor({
         ...fields,
         expiry_date:
           fields.expiry_date || null,
-        /*
-         * Complete account activation/deactivation is
-         * handled through manage-member-status.
-         */
         is_active:
           profile.member?.is_active ?? true,
       });

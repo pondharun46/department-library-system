@@ -11,10 +11,38 @@ interface ProvisionMemberInput {
   email: string;
   role: Role;
   department: string;
+  dateOfBirth?: string;
   registerNumber?: string;
   year?: number;
   section?: string;
   employeeId?: string;
+}
+
+function parseDobToDdmmyyyy(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // YYYY-MM-DD (HTML <input type="date"> / ISO)
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const [, yyyy, mm, dd] = isoMatch;
+    return `${dd}${mm}${yyyy}`;
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const [, dd, mm, yyyy] = dmyMatch;
+    return `${dd}${mm}${yyyy}`;
+  }
+
+  // DDMMYYYY
+  const compactMatch = /^(\d{8})$/.exec(trimmed);
+  if (compactMatch) {
+    return compactMatch[1];
+  }
+
+  return null;
 }
 
 function errorResponse(message: string, status = 400, cleanupWarning?: string) {
@@ -85,7 +113,6 @@ export default {
     };
 
     try {
-      // Verify that the caller is the active Administrator.
       const { data: callerProfile, error: callerError } =
         await ctx.supabaseAdmin
           .from("profiles")
@@ -103,11 +130,10 @@ export default {
       ) {
         return errorResponse(
           "Only the active Administrator can create members.",
-          403
+          403,
         );
       }
 
-      // Exactly one Administrator must exist.
       const { count: adminCount, error: adminCountError } =
         await ctx.supabaseAdmin
           .from("profiles")
@@ -118,56 +144,38 @@ export default {
           .eq("role", "admin");
 
       if (adminCountError) {
-        console.error(
-          "Admin count check failed:",
-          adminCountError
-        );
-
-        return errorResponse(
-          "Unable to verify Administrator status.",
-          500
-        );
+        console.error("Admin count check failed:", adminCountError);
+        return errorResponse("Unable to verify Administrator status.", 500);
       }
 
       if (adminCount !== 1) {
         return errorResponse(
           "System Administrator integrity check failed. Exactly one Administrator must exist.",
-          409
+          409,
         );
       }
 
-      const input =
-        (await req.json()) as Partial<ProvisionMemberInput>;
+      const input = (await req.json()) as Partial<ProvisionMemberInput>;
 
       const fullName = input.fullName?.trim() ?? "";
       const email = input.email?.trim().toLowerCase() ?? "";
       const role = input.role;
       const department = input.department?.trim() ?? "";
-      const registerNumber =
-        input.registerNumber?.trim() ?? "";
+      const rawDob = input.dateOfBirth?.trim() ?? "";
+      const dobPassword = rawDob ? parseDobToDdmmyyyy(rawDob) : null;
+      const registerNumber = input.registerNumber?.trim() ?? "";
       const section = input.section?.trim() ?? "";
-      const employeeId =
-        input.employeeId?.trim() ?? "";
+      const employeeId = input.employeeId?.trim() ?? "";
       const year = input.year;
 
-      // Basic validation.
-      if (!fullName) {
-        return errorResponse("Full name is required.");
-      }
+      if (!fullName) return errorResponse("Full name is required.");
+      if (!email) return errorResponse("Email is required.");
+      if (!role) return errorResponse("Role is required.");
 
-      if (!email) {
-        return errorResponse("Email is required.");
-      }
-
-      if (!role) {
-        return errorResponse("Role is required.");
-      }
-
-      // Administrator creation is never allowed.
       if (role === "admin") {
         return errorResponse(
           "Creating or promoting another Administrator is not allowed.",
-          403
+          403,
         );
       }
 
@@ -187,48 +195,36 @@ export default {
         return errorResponse("Department is required.");
       }
 
+      if (rawDob && !dobPassword) {
+        return errorResponse(
+          "Invalid Date of Birth format (use DD-MM-YYYY or YYYY-MM-DD).",
+        );
+      }
+
       let memberCode: string;
       let membershipType: MemberRole;
       let maxBooks: number;
 
       if (role === "student") {
         if (!registerNumber) {
-          return errorResponse(
-            "Register number is required for students."
-          );
+          return errorResponse("Register number is required for students.");
         }
-
         if (!/^[0-9]+$/.test(registerNumber)) {
-          return errorResponse(
-            "Register number must contain only digits."
-          );
+          return errorResponse("Register number must contain only digits.");
         }
-
-        if (
-          !/^9536[0-9]{2}244[0-9]{3}@ritrjpm\.ac\.in$/.test(
-            email
-          )
-        ) {
-          return errorResponse(
-            "Student email must match 9536YY244XXX@ritrjpm.ac.in."
-          );
+        if (!/^9536[0-9]{2}244[0-9]{3}@ritrjpm\.ac\.in$/.test(email)) {
+          return errorResponse("Student email must match 9536YY244XXX@ritrjpm.ac.in.");
         }
-
         if (
           typeof year !== "number" ||
           !Number.isInteger(year) ||
           year < 1 ||
           year > 4
         ) {
-          return errorResponse(
-            "Student year must be between 1 and 4."
-          );
+          return errorResponse("Student year must be between 1 and 4.");
         }
-
         if (!section) {
-          return errorResponse(
-            "Section is required for students."
-          );
+          return errorResponse("Section is required for students.");
         }
 
         memberCode = registerNumber;
@@ -236,9 +232,7 @@ export default {
         maxBooks = 2;
       } else {
         if (!employeeId) {
-          return errorResponse(
-            "Employee ID is required for this role."
-          );
+          return errorResponse("Employee ID is required for this role.");
         }
 
         memberCode = employeeId;
@@ -246,7 +240,6 @@ export default {
         maxBooks = 3;
       }
 
-      // Check duplicate email in profiles.
       const { data: existingEmailProfile, error: emailLookupError } =
         await ctx.supabaseAdmin
           .from("profiles")
@@ -260,13 +253,9 @@ export default {
       }
 
       if (existingEmailProfile) {
-        return errorResponse(
-          "That email address is already in use.",
-          409
-        );
+        return errorResponse("That email address is already in use.", 409);
       }
 
-      // Check duplicate student register number.
       if (role === "student") {
         const { data: existingRegister, error: registerLookupError } =
           await ctx.supabaseAdmin
@@ -282,13 +271,9 @@ export default {
         }
 
         if (existingRegister) {
-          return errorResponse(
-            "That register number is already in use.",
-            409
-          );
+          return errorResponse("That register number is already in use.", 409);
         }
       } else {
-        // Check duplicate employee ID.
         const { data: existingEmployee, error: employeeLookupError } =
           await ctx.supabaseAdmin
             .from("profiles")
@@ -302,14 +287,10 @@ export default {
         }
 
         if (existingEmployee) {
-          return errorResponse(
-            "That Employee ID is already in use.",
-            409
-          );
+          return errorResponse("That Employee ID is already in use.", 409);
         }
       }
 
-      // Check duplicate library Member ID.
       const { data: existingMember, error: memberLookupError } =
         await ctx.supabaseAdmin
           .from("members")
@@ -323,16 +304,9 @@ export default {
       }
 
       if (existingMember) {
-        return errorResponse(
-          "That Member ID is already in use.",
-          409
-        );
+        return errorResponse("That Member ID is already in use.", 409);
       }
 
-      // Supabase generates a one-time invitation link but does not send email.
-      // The active Administrator receives the link in this authenticated response
-      // and must share it privately with the intended member. If APP_BASE_URL is
-      // absent, Supabase Auth uses the project's configured Site URL.
       let invitationRedirectTo: string | undefined;
       try {
         invitationRedirectTo = getInvitationRedirectTo();
@@ -396,15 +370,19 @@ export default {
         );
       }
 
-      // Store the onboarding gate in server-controlled app_metadata, not in
-      // user-editable user_metadata. The link is not returned until this is done.
       const { data: updatedAuthData, error: onboardingFlagError } =
         await ctx.supabaseAdmin.auth.admin.updateUserById(
           userId,
           {
+            ...(dobPassword
+              ? {
+                  password: dobPassword,
+                  email_confirm: true,
+                }
+              : {}),
             app_metadata: {
               ...(invitationData.user.app_metadata ?? {}),
-              needs_password_setup: true,
+              needs_password_setup: !dobPassword,
             },
           },
         );
@@ -417,7 +395,6 @@ export default {
         );
       }
 
-      // Create the profile before the invitation link is returned to the Admin.
       const { error: profileError } = await ctx.supabaseAdmin
         .from("profiles")
         .insert({
@@ -437,13 +414,9 @@ export default {
 
       if (profileError) {
         console.error("Profile creation failed:", profileError);
-        return await rollbackFailure(
-          "Unable to create the user profile.",
-          400,
-        );
+        return await rollbackFailure("Unable to create the user profile.", 400);
       }
 
-      // Create the library membership.
       const { data: memberData, error: memberError } =
         await ctx.supabaseAdmin
           .from("members")
@@ -454,16 +427,14 @@ export default {
             max_books: maxBooks,
             expiry_date: null,
             is_active: true,
+            date_of_birth: rawDob || null,
           })
           .select()
           .single();
 
       if (memberError || !memberData) {
         console.error("Membership creation failed:", memberError);
-        return await rollbackFailure(
-          "Unable to create the library membership.",
-          400,
-        );
+        return await rollbackFailure("Unable to create the library membership.", 400);
       }
 
       return Response.json(
@@ -486,10 +457,7 @@ export default {
         { status: 201 },
       );
     } catch (error) {
-      console.error(
-        "Provision member error:",
-        error
-      );
+      console.error("Provision member error:", error);
 
       if (createdUserId) {
         return await rollbackFailure(

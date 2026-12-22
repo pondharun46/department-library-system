@@ -22,6 +22,7 @@ export interface ProvisionMemberInput {
     | 'hod'
     | 'librarian';
   department: string;
+  dateOfBirth?: string;
   registerNumber?: string;
   year?: number;
   section?: string;
@@ -95,6 +96,7 @@ export interface BulkStudentImportRow {
   department: string;
   year: number;
   section: string;
+  dateOfBirth?: string;
 }
 
 export const CLIENT_BATCH_SIZE = 10;
@@ -462,19 +464,6 @@ export async function updateProfileRecord(
   return data;
 }
 
-/**
- * Changes the user's active/inactive status through the
- * server-side member-management Edge Function.
- *
- * The server is responsible for:
- * - verifying the current Administrator
- * - protecting the sole Administrator
- * - changing the Auth account status
- * - changing the profile status
- * - changing the library membership status
- * - preserving existing loans, fines, reservations,
- *   and historical records
- */
 export async function setMemberActiveStatus(
   profileId: string,
   isActive: boolean,
@@ -564,10 +553,6 @@ export async function setMemberActiveStatus(
   return result as ManageMemberStatusResult;
 }
 
-/**
- * Permanently deletes a non-Administrator member account through the
- * server-side `delete-member` Edge Function and records an audit log.
- */
 export async function deleteMember(
   profileId: string,
 ): Promise<DeleteMemberResult> {
@@ -649,11 +634,6 @@ export async function deleteMember(
   return result as DeleteMemberResult;
 }
 
-/**
- * Generates a fresh one-time account setup link for an existing pending
- * member. The Edge Function checks the target's Auth app_metadata and
- * decides whether an invite or recovery OTP is appropriate.
- */
 export async function reissueMemberInvitation(
   profileId: string,
 ): Promise<ReissueInvitationResult> {
@@ -744,18 +724,6 @@ export async function reissueMemberInvitation(
   return result as ReissueInvitationResult;
 }
 
-/**
- * Creates a complete user account through the
- * server-side Supabase Edge Function.
- *
- * The Edge Function is responsible for:
- * - verifying the Administrator
- * - preventing another Administrator
- * - generating a one-time invitation link for the Administrator to share privately
- * - creating the profile
- * - creating the library membership
- * - assigning the correct borrowing limit
- */
 export async function provisionMember(
   input: ProvisionMemberInput,
 ): Promise<ProvisionMemberResult> {
@@ -841,25 +809,6 @@ export async function provisionMember(
   return result as ProvisionMemberResult;
 }
 
-/**
- * Imports multiple students through the secure
- * server-side Edge Function.
- *
- * IMPORTANT:
- * The browser performs basic validation for UX,
- * but the backend MUST perform complete validation
- * again because this function receives untrusted input.
- *
- * The backend will:
- * - verify the active Administrator
- * - validate every student
- * - check duplicates
- * - generate one-time invitation links for the Administrator to share privately
- * - create profiles
- * - create memberships
- * - assign member ID = register number
- * - assign max_books = 2
- */
 export async function bulkImportStudents(
   rows: BulkStudentImportRow[],
 ): Promise<BulkStudentImportResult> {
@@ -1002,9 +951,6 @@ export async function bulkImportStudents(
     error?: unknown;
   };
 
-  // The Edge Function returns a top-level error only for a pre-creation
-  // validation/duplicate/configuration rejection. It does not enter the
-  // provisioning loop for these responses.
   if (typeof result.error === 'string' && result.error.trim()) {
     throw new BulkImportBatchError(result.error.trim(), {
       isUncertain: false,
@@ -1116,8 +1062,6 @@ export async function bulkImportStudents(
     );
   }
 
-  // Return results in the exact submitted row order. The UI must never use
-  // a positional fallback to associate a credential with another student.
   const orderedResults = rows.map((row) => {
     const match = resultByEmail.get(row.email.trim().toLowerCase());
     if (!match) {

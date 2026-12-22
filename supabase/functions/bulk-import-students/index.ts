@@ -14,6 +14,7 @@ interface BulkStudentInput {
   department?: unknown;
   year?: unknown;
   section?: unknown;
+  dateOfBirth?: unknown;
 }
 
 interface ValidatedStudent {
@@ -23,6 +24,8 @@ interface ValidatedStudent {
   department: string;
   year: number;
   section: string;
+  dateOfBirth: string | null;
+  dobPassword: string | null;
 }
 
 interface BulkStudentImportRowResult {
@@ -42,6 +45,33 @@ interface BulkStudentImportRowResult {
 interface RollbackResult {
   complete: boolean;
   failedSteps: string[];
+}
+
+function parseDobToDdmmyyyy(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // YYYY-MM-DD (HTML <input type="date"> / ISO)
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const [, yyyy, mm, dd] = isoMatch;
+    return `${dd}${mm}${yyyy}`;
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const [, dd, mm, yyyy] = dmyMatch;
+    return `${dd}${mm}${yyyy}`;
+  }
+
+  // DDMMYYYY
+  const compactMatch = /^(\d{8})$/.exec(trimmed);
+  if (compactMatch) {
+    return compactMatch[1];
+  }
+
+  return null;
 }
 
 async function rollbackProvisionedStudent(
@@ -185,60 +215,32 @@ function validateStudent(
   const registerNumber = cleanString(input.registerNumber);
   const department = cleanString(input.department);
   const section = cleanString(input.section);
+  const rawDob = cleanString(input.dateOfBirth);
+  const dobPassword = rawDob ? parseDobToDdmmyyyy(rawDob) : null;
 
   const yearValue =
     typeof input.year === "number"
       ? input.year
-      : Number(
-          cleanString(input.year),
-        );
+      : Number(cleanString(input.year));
 
-  if (!fullName) {
-    errors.push(
-      `Row ${rowNumber}: Full name is required.`,
-    );
-  }
-
+  if (!fullName) errors.push(`Row ${rowNumber}: Full name is required.`);
   if (!email) {
-    errors.push(
-      `Row ${rowNumber}: College email is required.`,
-    );
+    errors.push(`Row ${rowNumber}: College email is required.`);
   } else if (!STUDENT_EMAIL_REGEX.test(email)) {
-    errors.push(
-      `Row ${rowNumber}: Invalid student email format.`,
-    );
+    errors.push(`Row ${rowNumber}: Invalid student email format.`);
   }
-
   if (!registerNumber) {
-    errors.push(
-      `Row ${rowNumber}: Register number is required.`,
-    );
+    errors.push(`Row ${rowNumber}: Register number is required.`);
   } else if (!/^\d+$/.test(registerNumber)) {
-    errors.push(
-      `Row ${rowNumber}: Register number must contain digits only.`,
-    );
+    errors.push(`Row ${rowNumber}: Register number must contain digits only.`);
   }
-
-  if (!department) {
-    errors.push(
-      `Row ${rowNumber}: Department is required.`,
-    );
+  if (!department) errors.push(`Row ${rowNumber}: Department is required.`);
+  if (!Number.isInteger(yearValue) || yearValue < 1 || yearValue > 4) {
+    errors.push(`Row ${rowNumber}: Year must be between 1 and 4.`);
   }
-
-  if (
-    !Number.isInteger(yearValue) ||
-    yearValue < 1 ||
-    yearValue > 4
-  ) {
-    errors.push(
-      `Row ${rowNumber}: Year must be between 1 and 4.`,
-    );
-  }
-
-  if (!section) {
-    errors.push(
-      `Row ${rowNumber}: Section is required.`,
-    );
+  if (!section) errors.push(`Row ${rowNumber}: Section is required.`);
+  if (rawDob && !dobPassword) {
+    errors.push(`Row ${rowNumber}: Invalid Date of Birth format (use DD-MM-YYYY or YYYY-MM-DD).`);
   }
 
   if (errors.length > 0) {
@@ -253,6 +255,8 @@ function validateStudent(
       department,
       year: yearValue,
       section,
+      dateOfBirth: rawDob || null,
+      dobPassword,
     },
     errors: [],
   };
@@ -263,90 +267,46 @@ export default {
     { auth: "user" },
     async (req, ctx) => {
       if (req.method !== "POST") {
-        return errorResponse(
-          "Method not allowed.",
-          405,
-        );
+        return errorResponse("Method not allowed.", 405);
       }
 
-      const callerId =
-        ctx.userClaims?.id;
-
+      const callerId = ctx.userClaims?.id;
       if (!callerId) {
-        return errorResponse(
-          "Authentication required.",
-          401,
-        );
+        return errorResponse("Authentication required.", 401);
       }
 
       try {
-        /*
-         * -------------------------------------------------------
-         * 1. Verify caller is the active Administrator
-         * -------------------------------------------------------
-         */
-
         const {
           data: callerProfile,
           error: callerProfileError,
         } = await ctx.supabaseAdmin
           .from("profiles")
-          .select(
-            "id, role, is_active",
-          )
+          .select("id, role, is_active")
           .eq("id", callerId)
           .single();
 
-        if (
-          callerProfileError ||
-          !callerProfile
-        ) {
-          return errorResponse(
-            "Administrator profile not found.",
-            403,
-          );
+        if (callerProfileError || !callerProfile) {
+          return errorResponse("Administrator profile not found.", 403);
         }
 
-        if (
-          callerProfile.role !== "admin" ||
-          !callerProfile.is_active
-        ) {
+        if (callerProfile.role !== "admin" || !callerProfile.is_active) {
           return errorResponse(
             "Only the active Administrator can import students.",
             403,
           );
         }
 
-        /*
-         * -------------------------------------------------------
-         * 2. Verify exactly one Administrator exists
-         * -------------------------------------------------------
-         */
-
         const {
           count: adminCount,
           error: adminCountError,
         } = await ctx.supabaseAdmin
           .from("profiles")
-          .select(
-            "id",
-            {
-              count: "exact",
-              head: true,
-            },
-          )
+          .select("id", { count: "exact", head: true })
           .eq("role", "admin");
 
         if (adminCountError) {
-          console.error(
-            "Administrator count check failed:",
-            adminCountError,
-          );
-
-          return errorResponse(
-            "Unable to verify Administrator status.",
-            500,
-          );
+          console.error("Administrator count check failed:", adminCountError);
+          return errorResponse("Unable to verify Administrator status.", 500);
         }
 
         if (adminCount !== 1) {
@@ -356,365 +316,155 @@ export default {
           );
         }
 
-        /*
-         * -------------------------------------------------------
-         * 3. Read request
-         * -------------------------------------------------------
-         */
-
-        let body: {
-          students?: unknown;
-        };
-
+        let body: { students?: unknown };
         try {
           body = await req.json();
         } catch {
-          return errorResponse(
-            "Invalid JSON request.",
-          );
+          return errorResponse("Invalid JSON request.");
         }
 
-        if (
-          !Array.isArray(body.students)
-        ) {
-          return errorResponse(
-            "The students field must be an array.",
-          );
+        if (!Array.isArray(body.students)) {
+          return errorResponse("The students field must be an array.");
         }
-
-        if (
-          body.students.length === 0
-        ) {
-          return errorResponse(
-            "At least one student row is required.",
-            400,
-          );
+        if (body.students.length === 0) {
+          return errorResponse("At least one student row is required.", 400);
         }
-
-        if (
-          body.students.length > MAX_BATCH_SIZE
-        ) {
+        if (body.students.length > MAX_BATCH_SIZE) {
           return errorResponse(
             `A maximum of ${MAX_BATCH_SIZE} students can be imported per request. Split larger imports into smaller batches.`,
             400,
           );
         }
 
-        /*
-         * -------------------------------------------------------
-         * 4. Validate every row BEFORE creating anything
-         * -------------------------------------------------------
-         */
-
         const validatedStudents: ValidatedStudent[] = [];
         const validationResults: BulkStudentImportRowResult[] = [];
+        const seenEmails = new Set<string>();
+        const seenRegisterNumbers = new Set<string>();
 
-        const seenEmails =
-          new Set<string>();
-
-        const seenRegisterNumbers =
-          new Set<string>();
-
-        for (
-          let index = 0;
-          index < body.students.length;
-          index += 1
-        ) {
+        for (let index = 0; index < body.students.length; index += 1) {
           const rowNumber = index + 2;
-
-          const input =
-            body.students[index];
-
-          const {
-            student,
-            errors,
-          } = validateStudent(
-            (
-              input &&
-              typeof input === "object"
-            )
+          const input = body.students[index];
+          const { student, errors } = validateStudent(
+            input && typeof input === "object"
               ? (input as BulkStudentInput)
               : {},
             rowNumber,
           );
 
-          const rowErrors = [
-            ...errors,
-          ];
+          const rowErrors = [...errors];
 
           if (student) {
-            if (
-              seenEmails.has(
-                student.email,
-              )
-            ) {
-              rowErrors.push(
-                `Row ${rowNumber}: Duplicate email in this import.`,
-              );
+            if (seenEmails.has(student.email)) {
+              rowErrors.push(`Row ${rowNumber}: Duplicate email in this import.`);
             }
-
-            if (
-              seenRegisterNumbers.has(
-                student.registerNumber,
-              )
-            ) {
-              rowErrors.push(
-                `Row ${rowNumber}: Duplicate register number in this import.`,
-              );
+            if (seenRegisterNumbers.has(student.registerNumber)) {
+              rowErrors.push(`Row ${rowNumber}: Duplicate register number in this import.`);
             }
-
-            seenEmails.add(
-              student.email,
-            );
-
-            seenRegisterNumbers.add(
-              student.registerNumber,
-            );
+            seenEmails.add(student.email);
+            seenRegisterNumbers.add(student.registerNumber);
           }
 
-          if (
-            rowErrors.length > 0
-          ) {
+          if (rowErrors.length > 0) {
             validationResults.push({
               rowNumber,
               success: false,
-              fullName:
-                student?.fullName ??
-                cleanString(
-                  (
-                    input as BulkStudentInput
-                  )?.fullName,
-                ),
-              email:
-                student?.email ??
-                cleanString(
-                  (
-                    input as BulkStudentInput
-                  )?.email,
-                ).toLowerCase(),
-              registerNumber:
-                student?.registerNumber ??
-                cleanString(
-                  (
-                    input as BulkStudentInput
-                  )?.registerNumber,
-                ),
-              error:
-                rowErrors.join(" "),
+              fullName: student?.fullName ?? cleanString((input as BulkStudentInput)?.fullName),
+              email: student?.email ?? cleanString((input as BulkStudentInput)?.email).toLowerCase(),
+              registerNumber: student?.registerNumber ?? cleanString((input as BulkStudentInput)?.registerNumber),
+              error: rowErrors.join(" "),
             });
           } else if (student) {
-            validatedStudents.push(
-              student,
-            );
+            validatedStudents.push(student);
           }
         }
 
-        /*
-         * Never create anything when request validation fails.
-         */
-
-        if (
-          validationResults.length > 0
-        ) {
+        if (validationResults.length > 0) {
           return Response.json({
             success: false,
-            totalRows:
-              body.students.length,
+            totalRows: body.students.length,
             successCount: 0,
-            failureCount:
-              validationResults.length,
-            results:
-              validationResults,
-            error:
-              "Import validation failed. No student accounts were created.",
+            failureCount: validationResults.length,
+            results: validationResults,
+            error: "Import validation failed. No student accounts were created.",
           });
         }
 
-        /*
-         * -------------------------------------------------------
-         * 5. Check duplicates against existing profiles
-         * -------------------------------------------------------
-         */
+        const emails = validatedStudents.map((s) => s.email);
+        const registerNumbers = validatedStudents.map((s) => s.registerNumber);
+        const normalizedEmailFilter = emails.map((email) => `email.ilike.${email}`).join(",");
 
-        const emails =
-          validatedStudents.map(
-            (student) =>
-              student.email,
-          );
-
-        const registerNumbers =
-          validatedStudents.map(
-            (student) =>
-              student.registerNumber,
-          );
-
-        const normalizedEmailFilter = emails
-          .map((email) => `email.ilike.${email}`)
-          .join(",");
-
-        const {
-          data: existingEmailProfiles,
-          error: existingEmailError,
-        } = await ctx.supabaseAdmin
-          .from("profiles")
-          .select(
-            "id, email, register_number",
-          )
-          .or(normalizedEmailFilter);
-
-        if (existingEmailError) {
-          console.error(
-            "Existing email check failed:",
-            existingEmailError.message,
-          );
-
-          return errorResponse(
-            "Unable to check existing student accounts.",
-            500,
-          );
-        }
-
-        if (
-          existingEmailProfiles &&
-          existingEmailProfiles.length > 0
-        ) {
-          const existingEmails =
-            new Set(
-              existingEmailProfiles.map(
-                (profile) =>
-                  profile.email
-                    .trim()
-                    .toLowerCase(),
-              ),
-            );
-
-          return errorResponse(
-            `Import rejected because one or more college emails already exist: ${emails
-              .filter((email) =>
-                existingEmails.has(
-                  email,
-                ),
-              )
-              .join(", ")}`,
-            409,
-          );
-        }
-
-        const {
-          data: existingRegisterProfiles,
-          error: existingRegisterError,
-        } =
+        const { data: existingEmailProfiles, error: existingEmailError } =
           await ctx.supabaseAdmin
             .from("profiles")
-            .select(
-              "id, email, register_number",
-            )
-            .in(
-              "register_number",
-              registerNumbers,
-            );
+            .select("id, email, register_number")
+            .or(normalizedEmailFilter);
+
+        if (existingEmailError) {
+          console.error("Existing email check failed:", existingEmailError.message);
+          return errorResponse("Unable to check existing student accounts.", 500);
+        }
+
+        if (existingEmailProfiles && existingEmailProfiles.length > 0) {
+          const existingEmails = new Set(
+            existingEmailProfiles.map((p) => p.email.trim().toLowerCase()),
+          );
+          return errorResponse(
+            `Import rejected because one or more college emails already exist: ${emails
+              .filter((e) => existingEmails.has(e))
+              .join(", ")}`,
+            409,
+          );
+        }
+
+        const { data: existingRegisterProfiles, error: existingRegisterError } =
+          await ctx.supabaseAdmin
+            .from("profiles")
+            .select("id, email, register_number")
+            .in("register_number", registerNumbers);
 
         if (existingRegisterError) {
-          console.error(
-            "Existing register check failed:",
-            existingRegisterError.message,
-          );
-
-          return errorResponse(
-            "Unable to check existing register numbers.",
-            500,
-          );
+          console.error("Existing register check failed:", existingRegisterError.message);
+          return errorResponse("Unable to check existing register numbers.", 500);
         }
 
-        if (
-          existingRegisterProfiles &&
-          existingRegisterProfiles.length >
-            0
-        ) {
-          const existingRegisters =
-            new Set(
-              existingRegisterProfiles
-                .map(
-                  (profile) =>
-                    profile.register_number?.trim() ??
-                    null,
-                )
-                .filter(
-                  (
-                    value,
-                  ): value is string =>
-                    typeof value ===
-                      "string" &&
-                    value.length > 0,
-                ),
-            );
-
+        if (existingRegisterProfiles && existingRegisterProfiles.length > 0) {
+          const existingRegisters = new Set(
+            existingRegisterProfiles
+              .map((p) => p.register_number?.trim() ?? null)
+              .filter((v): v is string => typeof v === "string" && v.length > 0),
+          );
           return errorResponse(
             `Import rejected because one or more register numbers already exist: ${registerNumbers
-              .filter((registerNumber) =>
-                existingRegisters.has(
-                  registerNumber,
-                ),
-              )
+              .filter((r) => existingRegisters.has(r))
               .join(", ")}`,
             409,
           );
         }
 
-        const {
-          data: existingMemberRecords,
-          error: existingMemberError,
-        } = await ctx.supabaseAdmin
-          .from("members")
-          .select("id, member_code")
-          .in("member_code", registerNumbers);
+        const { data: existingMemberRecords, error: existingMemberError } =
+          await ctx.supabaseAdmin
+            .from("members")
+            .select("id, member_code")
+            .in("member_code", registerNumbers);
 
         if (existingMemberError) {
-          console.error(
-            "Existing member code check failed:",
-            existingMemberError.message,
-          );
-
-          return errorResponse(
-            "Unable to check existing library Member IDs.",
-            500,
-          );
+          console.error("Existing member code check failed:", existingMemberError.message);
+          return errorResponse("Unable to check existing library Member IDs.", 500);
         }
 
-        if (
-          existingMemberRecords &&
-          existingMemberRecords.length > 0
-        ) {
+        if (existingMemberRecords && existingMemberRecords.length > 0) {
           const existingMemberCodes = new Set(
             existingMemberRecords
-              .map((member) =>
-                typeof member.member_code === "string"
-                  ? member.member_code.trim()
-                  : null,
-              )
-              .filter(
-                (value): value is string =>
-                  typeof value === "string" &&
-                  value.length > 0,
-              ),
+              .map((m) => (typeof m.member_code === "string" ? m.member_code.trim() : null))
+              .filter((v): v is string => typeof v === "string" && v.length > 0),
           );
-
           return errorResponse(
             `Import rejected because one or more Member IDs already exist: ${registerNumbers
-              .filter((registerNumber) =>
-                existingMemberCodes.has(registerNumber),
-              )
+              .filter((r) => existingMemberCodes.has(r))
               .join(", ")}`,
             409,
           );
         }
-
-        /*
-         * -------------------------------------------------------
-         * 6. Validate the optional invitation redirect.
-         * No SMTP or third-party email provider is required.
-         * -------------------------------------------------------
-         */
 
         let invitationRedirectTo: string | undefined;
         try {
@@ -727,59 +477,26 @@ export default {
           );
         }
 
-        /*
-         * -------------------------------------------------------
-         * 7. Create each student
-         * -------------------------------------------------------
-         */
+        const results: BulkStudentImportRowResult[] = [];
 
-        const results: BulkStudentImportRowResult[] =
-          [];
+        for (let index = 0; index < validatedStudents.length; index += 1) {
+          const student = validatedStudents[index];
+          const rowNumber = index + 2;
 
-        for (
-          let index = 0;
-          index <
-          validatedStudents.length;
-          index += 1
-        ) {
-          const student =
-            validatedStudents[index];
-
-          const rowNumber =
-            index + 2;
-
-          let createdUserId:
-            | string
-            | null = null;
-
-          let createdProfileId:
-            | string
-            | null = null;
-
-          let createdMemberId:
-            | string
-            | null = null;
+          let createdUserId: string | null = null;
+          let createdProfileId: string | null = null;
+          let createdMemberId: string | null = null;
 
           try {
-            /*
-             * Generate a single-use invitation link. No email is sent.
-             * The active Administrator receives the link and must share it
-             * privately with this student.
-             */
-
-            const {
-              data: invitationData,
-              error: invitationError,
-            } = await ctx.supabaseAdmin.auth.admin.generateLink({
-              type: "invite",
-              email: student.email,
-              options: {
-                data: {
-                  full_name: student.fullName,
+            const { data: invitationData, error: invitationError } =
+              await ctx.supabaseAdmin.auth.admin.generateLink({
+                type: "invite",
+                email: student.email,
+                options: {
+                  data: { full_name: student.fullName },
+                  ...(invitationRedirectTo ? { redirectTo: invitationRedirectTo } : {}),
                 },
-                ...(invitationRedirectTo ? { redirectTo: invitationRedirectTo } : {}),
-              },
-            });
+              });
 
             if (
               invitationError ||
@@ -804,9 +521,15 @@ export default {
               await ctx.supabaseAdmin.auth.admin.updateUserById(
                 createdUserId,
                 {
+                  ...(student.dobPassword
+                    ? {
+                        password: student.dobPassword,
+                        email_confirm: true,
+                      }
+                    : {}),
                   app_metadata: {
                     ...(invitationData.user.app_metadata ?? {}),
-                    needs_password_setup: true,
+                    needs_password_setup: !student.dobPassword,
                   },
                 },
               );
@@ -817,92 +540,51 @@ export default {
               );
             }
 
-            /*
-             * Create profile.
-             */
-
-            const {
-              data: profileData,
-              error: profileError,
-            } =
+            const { data: profileData, error: profileError } =
               await ctx.supabaseAdmin
                 .from("profiles")
                 .insert({
                   id: createdUserId,
-                  full_name:
-                    student.fullName,
-                  email:
-                    student.email,
-                  department:
-                    student.department,
+                  full_name: student.fullName,
+                  email: student.email,
+                  department: student.department,
                   role: "student",
-                  register_number:
-                    student.registerNumber,
+                  register_number: student.registerNumber,
                   year: student.year,
-                  section:
-                    student.section,
+                  section: student.section,
                   is_active: true,
-                  provisioned_by_admin_id:
-                    callerId,
-                  provisioned_at:
-                    new Date().toISOString(),
+                  provisioned_by_admin_id: callerId,
+                  provisioned_at: new Date().toISOString(),
                 })
-                .select(
-                  "id",
-                )
+                .select("id")
                 .single();
 
-            if (
-              profileError ||
-              !profileData
-            ) {
+            if (profileError || !profileData) {
               throw new Error(
-                profileError?.message ??
-                  "Unable to create student profile.",
+                profileError?.message ?? "Unable to create student profile.",
               );
             }
 
-            createdProfileId =
-              profileData.id;
+            createdProfileId = profileData.id;
 
-            /*
-             * Create library membership.
-             *
-             * Student:
-             * member ID = full register number
-             * maximum books = 2
-             */
-
-            const {
-              data: memberData,
-              error: memberError,
-            } =
+            const { data: memberData, error: memberError } =
               await ctx.supabaseAdmin
                 .from("members")
                 .insert({
-                  profile_id:
-                    createdProfileId,
-                  member_code:
-                    student.registerNumber,
-                  membership_type:
-                    "student",
+                  profile_id: createdProfileId,
+                  member_code: student.registerNumber,
+                  membership_type: "student",
                   max_books: 2,
                   is_active: true,
-                  expiry_date:
-                    null,
+                  expiry_date: null,
+                  date_of_birth: student.dateOfBirth,
                 })
-                .select(
-                  "id",
-                )
+                .select("id")
                 .single();
 
-            if (
-              memberError ||
-              !memberData
-            ) {
+            if (memberError || !memberData) {
               throw new Error(
-                memberError?.message ??
-                  "Unable to create library membership.",
+                memberError?.message ?? "Unable to create library membership.",
               );
             }
 
@@ -911,33 +593,19 @@ export default {
             results.push({
               rowNumber,
               success: true,
-              fullName:
-                student.fullName,
-              email:
-                student.email,
-              registerNumber:
-                student.registerNumber,
-              userId:
-                createdUserId,
-              memberId:
-                memberData.id,
+              fullName: student.fullName,
+              email: student.email,
+              registerNumber: student.registerNumber,
+              userId: createdUserId,
+              memberId: memberData.id,
               invitationLink,
             });
           } catch (cause) {
             const errorMessage =
-              cause instanceof Error
-                ? cause.message
-                : "Unable to create student.";
+              cause instanceof Error ? cause.message : "Unable to create student.";
 
-            console.error(
-              `Bulk import failed for row ${rowNumber}: ${errorMessage}`,
-            );
+            console.error(`Bulk import failed for row ${rowNumber}: ${errorMessage}`);
 
-            /*
-             * Roll back membership, profile, and Auth independently so a
-             * failure in one cleanup step does not prevent subsequent cleanup
-             * or discard earlier successful rows.
-             */
             const rollback = await rollbackProvisionedStudent(
               ctx.supabaseAdmin,
               rowNumber,
@@ -955,15 +623,10 @@ export default {
             results.push({
               rowNumber,
               success: false,
-              fullName:
-                student.fullName,
-              email:
-                student.email,
-              registerNumber:
-                student.registerNumber,
-              cleanupStatus: rollback.complete
-                ? "rolled_back"
-                : "cleanup_warning",
+              fullName: student.fullName,
+              email: student.email,
+              registerNumber: student.registerNumber,
+              cleanupStatus: rollback.complete ? "rolled_back" : "cleanup_warning",
               ...(cleanupWarning ? { cleanupWarning } : {}),
               error: cleanupWarning
                 ? `${errorMessage} (${cleanupWarning})`
@@ -972,39 +635,18 @@ export default {
           }
         }
 
-        /*
-         * -------------------------------------------------------
-         * 7. Return result report with private invitation links
-         * -------------------------------------------------------
-         */
-
-        const successCount =
-          results.filter(
-            (result) =>
-              result.success,
-          ).length;
-
-        const failureCount =
-          results.filter(
-            (result) =>
-              !result.success,
-          ).length;
+        const successCount = results.filter((r) => r.success).length;
+        const failureCount = results.filter((r) => !r.success).length;
 
         return Response.json({
-          success:
-            failureCount === 0,
-          totalRows:
-            validatedStudents.length,
+          success: failureCount === 0,
+          totalRows: validatedStudents.length,
           successCount,
           failureCount,
           results,
         });
       } catch (error) {
-        console.error(
-          "Bulk student import error:",
-          error,
-        );
-
+        console.error("Bulk student import error:", error);
         return errorResponse(
           "An unexpected error occurred during bulk student import.",
           500,

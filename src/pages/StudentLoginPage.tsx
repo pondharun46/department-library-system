@@ -196,6 +196,11 @@ export function StudentLoginPage() {
                   )}
                 </button>
               </div>
+
+              <p className="mt-1.5 text-xs text-gray-500">
+                First-time sign-in: use your date of birth formatted as{' '}
+                <span className="font-medium text-gray-700">DDMMYYYY</span>.
+              </p>
             </div>
 
             <Button
@@ -209,7 +214,7 @@ export function StudentLoginPage() {
           </form>
 
           <p className="mt-6 text-center text-xs text-gray-400">
-            Student accounts and library memberships are created by the Administrator. Contact the library to receive your invitation link.
+            Student accounts and library memberships are created by the Administrator. Initial password is your DOB (DDMMYYYY) unless changed by an Administrator.
           </p>
         </div>
       </div>

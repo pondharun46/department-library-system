@@ -55,15 +55,8 @@ export function LoginPage() {
 
     /*
      * Do not enforce a minimum password length here.
-     *
-     * The Administrator-controlled provisioning
-     * flow currently assigns:
-     *
-     * Student → 123
-     * Faculty/Staff/HOD/Librarian → 321
-     *
-     * Supabase Auth remains responsible for validating
-     * whether the supplied password is correct.
+     * Newly provisioned/imported accounts default to DOB formatted as DDMMYYYY
+     * (or an Admin-assigned password). Supabase Auth validates the credential.
      */
     if (!password) {
       next.password =
@@ -388,6 +381,11 @@ export function LoginPage() {
                   {errors.password}
                 </p>
               )}
+
+              <p className="mt-1.5 text-xs text-gray-500">
+                First-time sign-in: use your email and date of birth as{' '}
+                <span className="font-medium text-gray-700">DDMMYYYY</span>.
+              </p>
             </div>
 
             {/* Remember me */}
@@ -424,6 +422,11 @@ export function LoginPage() {
           <div className="mt-7 border-t border-gray-200 pt-6 text-center">
             <p className="text-sm text-gray-500">
               Accounts are created by the
+              Administrator.
+            </p>
+
+            <p className="mt-1 text-xs text-gray-400">
+              Initial password is your DOB (DDMMYYYY) unless changed by an
               Administrator.
             </p>
 
