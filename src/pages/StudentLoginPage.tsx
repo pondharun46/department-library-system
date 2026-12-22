@@ -39,11 +39,22 @@ export function StudentLoginPage() {
       // App.tsx will handle the authenticated student after routing is added.
       window.location.href = '/student-dashboard';
     } catch (err) {
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : 'Unable to sign in. Please check your credentials.'
-      );
+          : 'Unable to sign in. Please check your credentials.';
+
+      const isInactive =
+        typeof message === 'string' &&
+        (message.toLowerCase().includes('inactive') ||
+          message.toLowerCase().includes('deactivated'));
+
+      if (isInactive) {
+        await signOut();
+        setError('Your account is inactive. Contact the administrator.');
+      } else {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }

@@ -22,6 +22,7 @@ interface FormErrors {
 export function LoginPage() {
   const {
     signIn,
+    logout,
     error: authError,
     clearError,
   } = useAuth();
@@ -109,7 +110,17 @@ export function LoginPage() {
           ? err.message
           : 'Unable to sign in. Please check your credentials and account status.';
 
-      setFormError(message);
+      const isInactive =
+        typeof message === 'string' &&
+        (message.toLowerCase().includes('inactive') ||
+          message.toLowerCase().includes('deactivated'));
+
+      if (isInactive) {
+        await logout();
+        setFormError('Your account is inactive. Contact the administrator.');
+      } else {
+        setFormError(message);
+      }
     } finally {
       setLoading(false);
     }

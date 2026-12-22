@@ -111,8 +111,8 @@ export async function signInWithEmail(
 
   if (error) {
     throw new AuthError(
-      'Invalid email or password.',
-      error.name,
+      error.message ?? 'Invalid email or password.',
+      error.code,
     );
   }
 
