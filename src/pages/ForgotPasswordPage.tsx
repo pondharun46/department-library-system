@@ -1,9 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, CheckCircle2, Mail } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Lock,
+  Mail,
+  ShieldCheck,
+} from 'lucide-react';
 
 import { Button } from '@/components/ui/Button';
 import { Logo } from '@/components/Logo';
-import { sendPasswordResetEmail } from '@/services/auth';
+import { supabase } from '@/lib/supabase';
 import { isValidEmail } from '@/utils';
 
 interface ForgotPasswordPageProps {
@@ -11,16 +17,23 @@ interface ForgotPasswordPageProps {
   onReturnToSignIn: () => void;
 }
 
+type ResetStep = 'email' | 'otp' | 'success';
+
 export function ForgotPasswordPage({
   initialEmail = '',
   onReturnToSignIn,
 }: ForgotPasswordPageProps) {
+  const [step, setStep] = useState<ResetStep>('email');
   const [email, setEmail] = useState(initialEmail);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [verifying, setVerifying] = useState(false);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSendEmail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
 
@@ -37,19 +50,94 @@ export function ForgotPasswordPage({
     setSending(true);
 
     try {
-      await sendPasswordResetEmail(email);
-      // Always show the same confirmation, whether or not an account
-      // exists for this email, so the response cannot be used to probe
-      // account existence.
-      setSent(true);
+      const { error: resetError } =
+        await supabase.auth.resetPasswordForEmail(email.trim());
+
+      if (resetError) {
+        throw new Error(
+          'Unable to send the verification code. Please try again later.',
+        );
+      }
+
+      setStep('otp');
     } catch (cause) {
       setError(
         cause instanceof Error
           ? cause.message
-          : 'Unable to send the password reset email. Please try again later.',
+          : 'Unable to send the verification code. Please try again later.',
       );
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleResetSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+
+    if (!code.trim()) {
+      setError('Verification code is required.');
+      return;
+    }
+
+    if (!password) {
+      setError('New password is required.');
+      return;
+    }
+
+    if (new TextEncoder().encode(password).length > 72) {
+      setError('Use a password no longer than 72 UTF-8 bytes.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError('The passwords do not match.');
+      return;
+    }
+
+    setVerifying(true);
+
+    try {
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code.trim(),
+        type: 'recovery',
+      });
+
+      if (verifyError) {
+        throw new Error(
+          'Invalid or expired verification code. Please request a new code.',
+        );
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password,
+      });
+
+      if (updateError) {
+        throw new Error(updateError.message);
+      }
+
+      // Clear the #forgot-password hash so a refresh keeps the user on
+      // the dashboard instead of the reset page.
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+
+      setStep('success');
+      setSuccess(
+        'Your password has been reset successfully. You can now sign in with your new password.',
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to reset your password. Please try again.',
+      );
+    } finally {
+      setVerifying(false);
     }
   }
 
@@ -68,21 +156,12 @@ export function ForgotPasswordPage({
             Reset your password
           </h1>
           <p className="mt-2 text-sm text-gray-500">
-            Enter the email address for your library account and we will send
-            you a link to choose a new password.
+            Enter the email address for your library account. We will send
+            you a verification code to choose a new password.
           </p>
         </div>
 
-        {sent ? (
-          <div className="flex items-start gap-2 rounded-lg border border-primary-100 bg-primary-50 px-4 py-3 text-sm text-primary-800">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              If an account exists for this email, a password reset link is on
-              its way. Follow the link in the email within the hour to choose
-              a new password.
-            </span>
-          </div>
-        ) : (
+        {step === 'email' ? (
           <>
             {error && (
               <div className="mb-5 flex items-start gap-2 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700">
@@ -92,7 +171,7 @@ export function ForgotPasswordPage({
             )}
 
             <form
-              onSubmit={(event) => void handleSubmit(event)}
+              onSubmit={(event) => void handleSendEmail(event)}
               className="space-y-5"
               noValidate
             >
@@ -102,7 +181,9 @@ export function ForgotPasswordPage({
                 </label>
 
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                  <Mail
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                  />
 
                   <input
                     id="reset-email"
@@ -127,10 +208,115 @@ export function ForgotPasswordPage({
                 className="w-full"
                 loading={sending}
               >
-                {sending ? 'Sending…' : 'Send reset link'}
+                {sending ? 'Sending code…' : 'Send verification code'}
               </Button>
             </form>
           </>
+        ) : step === 'otp' ? (
+          <>
+            {error && (
+              <div className="mb-5 flex items-start gap-2 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={(event) => void handleResetSubmit(event)}
+              className="space-y-5"
+              noValidate
+            >
+              <div>
+                <label htmlFor="reset-code" className="label">
+                  Verification code
+                </label>
+                <input
+                  id="reset-code"
+                  type="text"
+                  autoComplete="one-time-code"
+                  value={code}
+                  disabled={verifying}
+                  onChange={(event) => {
+                    setCode(event.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="verification code"
+                  aria-invalid={Boolean(error)}
+                  className="input"
+                  maxLength={12}
+                  required
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Enter the verification code sent to your email address.
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="new-password" className="label">
+                  New password
+                </label>
+                <div className="relative">
+                  <Lock
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                  />
+                  <input
+                    id="new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    disabled={verifying}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="••••••••"
+                    aria-invalid={Boolean(error)}
+                    className="input pl-10 pr-10"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="confirm-password" className="label">
+                  Confirm new password
+                </label>
+                <input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  disabled={verifying}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="••••••••"
+                  className="input"
+                  required
+                />
+              </div>
+
+              <p className="flex items-start gap-2 text-xs text-gray-500">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+                Do not share your verification code or password with anyone.
+              </p>
+
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full"
+                loading={verifying}
+              >
+                {verifying ? 'Resetting…' : 'Reset password'}
+              </Button>
+            </form>
+          </>
+        ) : (
+          <div className="flex items-start gap-2 rounded-lg border border-primary-100 bg-primary-50 px-4 py-3 text-sm text-primary-800">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{success}</span>
+          </div>
         )}
 
         <button
