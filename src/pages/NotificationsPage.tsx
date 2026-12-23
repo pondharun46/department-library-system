@@ -26,6 +26,26 @@ type NotificationPreferenceKey =
   | 'fine_notifications'
   | 'reservation_notifications';
 
+/**
+ * Strips literal Markdown `**` markers from saved notification messages and
+ * replaces raw UUID references with plain text. Applied to already-saved
+ * notifications so the UI never renders raw asterisks or bare loan UUIDs.
+ */
+function formatNotificationMessage(message: string): string {
+  return message
+    .replace(/\*\*/g, '')
+    .replace(
+      /\*\s*Loan ID:\s*([0-9a-fA-F-]{8,})\s*/gi,
+      ''
+    )
+    .replace(
+      /\*\s*Member ID:\s*([0-9a-fA-F-]{8,})\s*/gi,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const PREFERENCE_OPTIONS: Array<{
   key: NotificationPreferenceKey;
   label: string;
@@ -364,7 +384,7 @@ export function NotificationsPage() {
                         </h3>
 
                         <p className="mt-1 text-sm text-gray-600">
-                          {notification.message}
+                          {formatNotificationMessage(notification.message)}
                         </p>
 
                         <p className="mt-2 text-xs text-gray-400">
