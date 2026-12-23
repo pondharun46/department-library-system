@@ -12,7 +12,6 @@ import {
   Pencil,
   UserPlus,
   RefreshCw,
-  Mail,
   Trash2,
   KeyRound,
   X,
@@ -46,7 +45,6 @@ import {
   provisionMember,
   setMemberActiveStatus,
   deleteMember,
-  reissueMemberInvitation,
   bulkImportStudents,
   CLIENT_BATCH_SIZE,
   BulkImportBatchError,
@@ -158,8 +156,6 @@ export function MembersPage() {
     useState(false);
 
   const [changingStatusProfileId, setChangingStatusProfileId] =
-    useState<string | null>(null);
-  const [reissuingInvitationProfileId, setReissuingInvitationProfileId] =
     useState<string | null>(null);
   const [deletingMemberProfileId, setDeletingMemberProfileId] =
     useState<string | null>(null);
@@ -280,7 +276,7 @@ export function MembersPage() {
     }
 
     const confirmed = window.confirm(
-      `Delete ${profile.full_name || profile.email}?\nThis permanently removes the user account, library membership, reservations, fines, notifications, and audit records. This action cannot be undone.`,
+      `Delete ${profile.full_name || profile.email}?\nThis permanently removes the user account, library membership, all loan history, reservations, fines, notifications, and audit records. This action cannot be undone.`,
     );
     if (!confirmed) {
       return;
@@ -291,7 +287,7 @@ export function MembersPage() {
     setNotice('');
 
     try {
-      await deleteMember(profile.id);
+      await deleteMember(profile.id, false);
       setSelectedProfile((current) =>
         current?.id === profile.id ? null : current,
       );
@@ -300,60 +296,42 @@ export function MembersPage() {
       );
       await loadData();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Unable to delete the member account.',
-      );
+      const message =
+        cause instanceof Error ? cause.message : 'Unable to delete the member account.';
+
+      // If the edge function reports active loans, offer force deletion.
+      if (
+        typeof message === 'string' &&
+        message.toLowerCase().includes('active or overdue loans')
+      ) {
+        const forceConfirmed = window.confirm(
+          `${profile.full_name || profile.email} has active or overdue loans.\n\nForce delete? This will permanently delete all loan history including active loans.\nThis action cannot be undone.`,
+        );
+        if (forceConfirmed) {
+          try {
+            await deleteMember(profile.id, true);
+            setSelectedProfile((current) =>
+              current?.id === profile.id ? null : current,
+            );
+            showSuccess(
+              `${profile.full_name || profile.email} was deleted successfully (forced).`,
+            );
+            await loadData();
+          } catch (forceCause) {
+            setError(
+              forceCause instanceof Error
+                ? forceCause.message
+                : 'Unable to delete the member account.',
+            );
+          }
+        }
+        setDeletingMemberProfileId(null);
+        return;
+      }
+
+      setError(message);
     } finally {
       setDeletingMemberProfileId(null);
-    }
-  };
-
-  const handleReissueInvitation = async (
-    memberProfile: ProfileWithMember,
-  ) => {
-    if (!canCreateMembers) {
-      setError('Only the Administrator can generate account setup links.');
-      return;
-    }
-
-    if (memberProfile.role === 'admin' || !memberProfile.is_active) {
-      setError('Only active non-Administrator accounts are eligible for setup recovery.');
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Generate a fresh account setup link for ${memberProfile.full_name || memberProfile.email}? Share only the newest link privately with the intended member.`,
-    );
-    if (!confirmed) return;
-
-    setReissuingInvitationProfileId(memberProfile.id);
-    setError('');
-    setNotice('');
-
-    try {
-      const result = await reissueMemberInvitation(memberProfile.id);
-      setPendingInvitation({
-        fullName: result.user.fullName || memberProfile.full_name || 'Member',
-        email: result.user.email,
-        invitationLink: result.invitationLink,
-        verificationType: result.verificationType,
-        purpose: 'reissued',
-      });
-      showSuccess(
-        result.verificationType === 'recovery'
-          ? 'A fresh account setup recovery link is ready. Share it privately with the member.'
-          : 'A fresh invitation link is ready. Share it privately with the member.',
-      );
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Unable to generate a new account setup link.',
-      );
-    } finally {
-      setReissuingInvitationProfileId(null);
     }
   };
 
@@ -785,22 +763,8 @@ export function MembersPage() {
                                 </IconButton>
                               )}
 
-                            {canManageAccountStatus &&
-                              !isAdministrator &&
-                              p.is_active && (
-                                <IconButton
-                                  label="Generate a fresh invitation or account setup recovery link"
-                                  disabled={reissuingInvitationProfileId === p.id}
-                                  onClick={() =>
-                                    void handleReissueInvitation(p)
-                                  }
-                                >
-                                  <Mail className="h-4 w-4" />
-                                </IconButton>
-                              )}
-
-                            {canManageAccountStatus &&
-                              !isAdministrator && (
+                              {canManageAccountStatus &&
+                                !isAdministrator && (
                                 <IconButton
                                   label={
                                     p.is_active

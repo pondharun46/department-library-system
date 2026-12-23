@@ -555,6 +555,7 @@ export async function setMemberActiveStatus(
 
 export async function deleteMember(
   profileId: string,
+  force = false,
 ): Promise<DeleteMemberResult> {
   const {
     data: sessionData,
@@ -587,6 +588,7 @@ export async function deleteMember(
       {
         body: {
           profileId: trimmedId,
+          force,
         },
       },
     );

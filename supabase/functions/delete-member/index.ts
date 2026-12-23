@@ -83,11 +83,13 @@ export default {
 
         const input = (await req.json()) as {
           profileId?: unknown;
+          force?: unknown;
         };
         const profileId =
           typeof input.profileId === "string"
             ? input.profileId.trim()
             : "";
+        const force = input.force === true;
 
         if (!profileId) {
           return errorResponse("Profile ID is required.", 400);
@@ -129,6 +131,8 @@ export default {
         /*
          * Check for an associated library membership and any loan rows
          * referencing members.id (loans.member_id has ON DELETE RESTRICT).
+         * Historical loans (returned/lost) are always deleted.
+         * Active/unreturned loans block deletion unless force is true.
          */
         const {
           data: membership,
@@ -151,32 +155,57 @@ export default {
         }
 
         if (membership?.id) {
+          /*
+           * Count active/unreturned loans that would block deletion.
+           */
           const {
-            count: loanCount,
-            error: loanCountError,
+            count: activeLoanCount,
+            error: activeLoanCountError,
           } = await ctx.supabaseAdmin
             .from("loans")
             .select("id", {
               count: "exact",
               head: true,
             })
-            .eq("member_id", membership.id);
+            .eq("member_id", membership.id)
+            .in("status", ["active", "overdue"]);
 
-          if (loanCountError) {
+          if (activeLoanCountError) {
             console.error(
-              "Loan check failed before delete:",
-              loanCountError,
+              "Active loan check failed before delete:",
+              activeLoanCountError,
             );
             return errorResponse(
-              "Unable to verify whether this member has loan records.",
+              "Unable to verify whether this member has active loans.",
               500,
             );
           }
 
-          if ((loanCount ?? 0) > 0) {
+          if ((activeLoanCount ?? 0) > 0 && !force) {
             return errorResponse(
-              "Cannot delete this member because loan history or active loans exist. Deactivate the account instead.",
+              "Cannot delete this member because they have active or overdue loans. Return or renew the loans first, or confirm force deletion.",
               409,
+            );
+          }
+
+          /*
+           * Delete all loan history for this member.
+           * fines.loan_id → loans.id ON DELETE CASCADE removes linked fines.
+           */
+          const { error: loansDeleteError } =
+            await ctx.supabaseAdmin
+              .from("loans")
+              .delete()
+              .eq("member_id", membership.id);
+
+          if (loansDeleteError) {
+            console.error(
+              "Loan history deletion failed:",
+              loansDeleteError,
+            );
+            return errorResponse(
+              "Unable to delete the member's loan history.",
+              500,
             );
           }
         }
