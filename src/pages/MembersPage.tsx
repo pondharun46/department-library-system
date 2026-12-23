@@ -1094,18 +1094,11 @@ export function MembersPage() {
         <AddMemberEditor
           onClose={() => setShowAddMember(false)}
           onSave={async (input) => {
-            const result = await provisionMember(input);
+            await provisionMember(input);
 
-            setPendingInvitation({
-              fullName: input.fullName,
-              email: result.user.email,
-              invitationLink: result.invitationLink,
-              verificationType: 'invite',
-              purpose: 'created',
-            });
             setShowAddMember(false);
             showSuccess(
-              'Member account created. Copy the private invitation link and share it directly with the member.',
+              'Member account created. Initial password is DOB formatted as DDMMYYYY.',
             );
 
             await loadData();
