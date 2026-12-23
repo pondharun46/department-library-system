@@ -14,7 +14,13 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
 import { getActiveLoans } from '@/services/loans';
 
-import type { LoanWithDetails } from '@/types';
+import type { LoanWithDetails, RoleId } from '@/types';
+
+const STAFF_ROLES: RoleId[] = ['admin', 'hod', 'librarian', 'staff'];
+
+function isStaffRole(role: RoleId | undefined): boolean {
+  return Boolean(role && STAFF_ROLES.includes(role));
+}
 
 function getDaysOverdue(
   dueDate: string
@@ -92,13 +98,17 @@ export function OverdueBooksPage() {
   const overdueLoans = useMemo(() => {
     if (!profile) return [];
 
+    const isStaff = isStaffRole(profile.role);
+
     return loans
       .filter((loan) => {
-        const belongsToStudent =
-          loan.member?.profile?.id === profile.id;
+        if (!isStaff) {
+          const belongsToStudent =
+            loan.member?.profile?.id === profile.id;
 
-        if (!belongsToStudent) {
-          return false;
+          if (!belongsToStudent) {
+            return false;
+          }
         }
 
         const daysOverdue =
@@ -216,7 +226,11 @@ export function OverdueBooksPage() {
       {/* Overdue books */}
       <Card>
         <CardHeader
-          title="My Overdue Books"
+          title={
+            isStaffRole(profile?.role)
+              ? 'All Overdue Books'
+              : 'My Overdue Books'
+          }
           subtitle={`${overdueLoans.length} overdue ${
             overdueLoans.length === 1
               ? 'book'
@@ -232,7 +246,11 @@ export function OverdueBooksPage() {
             <EmptyState
               icon={CheckCircleIcon}
               title="No overdue books"
-              description="You currently have no overdue books. All your borrowed books are within their due dates."
+              description={
+                isStaffRole(profile?.role)
+                  ? 'There are currently no overdue books across the library.'
+                  : 'You currently have no overdue books. All your borrowed books are within their due dates.'
+              }
             />
           ) : (
             <div className="overflow-x-auto">
@@ -244,7 +262,9 @@ export function OverdueBooksPage() {
                     </th>
 
                     <th className="px-5 py-3">
-                      Member ID
+                      {isStaffRole(profile?.role)
+                        ? 'Member'
+                        : 'Member ID'}
                     </th>
 
                     <th className="px-5 py-3">
@@ -296,7 +316,18 @@ export function OverdueBooksPage() {
                         </td>
 
                         <td className="px-5 py-4 font-mono text-xs text-gray-600">
-                          {loan.member.member_code}
+                          {isStaffRole(profile?.role) ? (
+                            <div>
+                              <p className="font-medium text-primary-900">
+                                {loan.member.profile.full_name}
+                              </p>
+                              <p className="mt-0.5 text-xs text-gray-500">
+                                {loan.member.member_code}
+                              </p>
+                            </div>
+                          ) : (
+                            loan.member.member_code
+                          )}
                         </td>
 
                         <td className="px-5 py-4 text-gray-600">

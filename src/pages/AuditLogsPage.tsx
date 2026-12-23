@@ -36,6 +36,189 @@ const emptyFilters: AuditLogFilterValues = {
   user_id: '',
 };
 
+const ACTION_LABELS: Record<string, string> = {
+  create_book: 'Created book',
+  update_book: 'Updated book',
+  delete_book: 'Deleted book',
+  bulk_import_books: 'Bulk imported books',
+  create_member: 'Created member',
+  update_member: 'Updated member',
+  update_profile: 'Updated profile',
+  delete_member: 'Deleted member',
+  reissue_invitation: 'Reissued invitation',
+  provision_member: 'Provisioned member',
+  self_renew_book: 'Self-renewed book',
+  issue_book: 'Issued book',
+  fulfill_reservation: 'Fulfilled reservation',
+  renew_book: 'Renewed book',
+  return_book: 'Returned book',
+  return_book_with_condition: 'Returned book',
+  notify_reservation_available: 'Notified reservation available',
+  verify_replacement_copy: 'Verified replacement copy',
+  replacement_copy_pending: 'Replacement copy pending',
+  export_csv: 'Exported CSV',
+  update_notification_settings: 'Updated notification settings',
+  bulk_import_reports: 'Bulk imported reports',
+  password_reset_completed: 'Password reset completed',
+};
+
+const ENTITY_LABELS: Record<string, string> = {
+  book: 'Book',
+  member: 'Member',
+  loan: 'Loan',
+  reservation: 'Reservation',
+  audit_log: 'Audit log',
+  report: 'Report',
+  notification: 'Notification',
+};
+
+function labelFor(key: string | null | undefined): string {
+  if (!key) return '—';
+  return ENTITY_LABELS[key] ?? key.replace(/[_-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function actionLabel(action: string): string {
+  return ACTION_LABELS[action] ?? action.replace(/[_-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function maskUuid(value: string | null | undefined): string {
+  if (!value) return '—';
+  if (value.length <= 8) return value;
+  return `${value.slice(0, 8)}…`;
+}
+
+function detailsSummary(details: Record<string, unknown> | null | undefined, action: string): string {
+  if (!details) return '—';
+
+    const lines: string[] = [];
+
+    const has = (key: string): boolean => key in details && details[key] !== null && details[key] !== undefined && details[key] !== '';
+
+  switch (action) {
+    case 'create_book':
+    case 'update_book': {
+      if (has('title')) lines.push(`Title: ${details.title}`);
+      if (has('book_code')) lines.push(`Code: ${details.book_code}`);
+      break;
+    }
+    case 'delete_book': {
+      if (has('book_code')) lines.push(`Code: ${details.book_code}`);
+      if (has('title')) lines.push(`Title: ${details.title}`);
+      break;
+    }
+    case 'bulk_import_books': {
+      if (has('imported_count')) lines.push(`Imported: ${details.imported_count} books`);
+      if (has('failed_count') && Number(details.failed_count) > 0) {
+        lines.push(`Failed: ${details.failed_count}`);
+      }
+      break;
+    }
+    case 'create_member':
+    case 'update_member':
+    case 'update_profile': {
+      if (has('full_name')) lines.push(`Name: ${details.full_name}`);
+      if (has('email')) lines.push(`Email: ${details.email}`);
+      if (has('role')) lines.push(`Role: ${details.role}`);
+      if (has('department')) lines.push(`Dept: ${details.department}`);
+      break;
+    }
+    case 'delete_member': {
+      if (has('full_name')) lines.push(`Name: ${details.full_name}`);
+      if (has('email')) lines.push(`Email: ${details.email}`);
+      break;
+    }
+    case 'reissue_invitation': {
+      if (has('email')) lines.push(`Email: ${details.email}`);
+      if (has('verification_type')) lines.push(`Type: ${details.verification_type}`);
+      break;
+    }
+    case 'provision_member': {
+      if (has('full_name')) lines.push(`Name: ${details.full_name}`);
+      if (has('email')) lines.push(`Email: ${details.email}`);
+      if (has('role')) lines.push(`Role: ${details.role}`);
+      break;
+    }
+    case 'self_renew_book': {
+      if (has('new_due_date')) lines.push(`New due date: ${details.new_due_date}`);
+      if (has('renewal_count') !== undefined) {
+        lines.push(`Renewal: ${details.renewal_count}`);
+      }
+      break;
+    }
+    case 'issue_book': {
+      if (has('due_date')) lines.push(`Due: ${details.due_date}`);
+      break;
+    }
+    case 'fulfill_reservation': {
+      break;
+    }
+    case 'renew_book': {
+      if (has('new_due_date')) lines.push(`New due date: ${details.new_due_date}`);
+      break;
+    }
+    case 'return_book': {
+      if (has('condition')) lines.push(`Condition: ${details.condition}`);
+      break;
+    }
+    case 'return_book_with_condition': {
+      if (has('condition')) lines.push(`Condition: ${details.condition}`);
+      if (has('resolution')) lines.push(`Resolution: ${details.resolution}`);
+      if (has('charge_amount') !== undefined) {
+        lines.push(`Charge: $${Number(details.charge_amount).toFixed(2)}`);
+      }
+      break;
+    }
+    case 'notify_reservation_available': {
+      if (has('reservation_expires_at')) {
+        lines.push(`Expires: ${details.reservation_expires_at}`);
+      }
+      break;
+    }
+    case 'verify_replacement_copy': {
+      break;
+    }
+    case 'replacement_copy_pending': {
+      break;
+    }
+    case 'export_csv': {
+      if (has('filename')) lines.push(`File: ${details.filename}`);
+      if (has('row_count') !== undefined) {
+        lines.push(`Rows: ${details.row_count}`);
+      }
+      if (has('truncated') && details.truncated === true) {
+        lines.push('Truncated');
+      }
+      break;
+    }
+    case 'update_notification_settings': {
+      if (has('email_enabled') !== undefined) {
+        lines.push(`Email: ${details.email_enabled ? 'on' : 'off'}`);
+      }
+      break;
+    }
+    case 'bulk_import_reports': {
+      if (has('imported_count')) lines.push(`Imported: ${details.imported_count} reports`);
+      break;
+    }
+    case 'password_reset_completed': {
+      lines.push('Password reset completed');
+      break;
+    }
+    default: {
+      const entries = Object.entries(details);
+      if (entries.length === 0) return '—';
+      for (const [key, value] of entries) {
+        if (value === null || value === undefined || value === '') continue;
+        const displayKey = key.replace(/[_-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+        lines.push(`${displayKey}: ${String(value)}`);
+      }
+      break;
+    }
+  }
+
+  return lines.length > 0 ? lines.join(' · ') : '—';
+}
+
 export function AuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [total, setTotal] = useState(0);
@@ -319,40 +502,47 @@ export function AuditLogsPage() {
                     <th className="px-4 py-3">Action</th>
                     <th className="px-4 py-3">Entity Type</th>
                     <th className="px-4 py-3">Entity ID</th>
+                    <th className="px-4 py-3">User ID</th>
                     <th className="px-4 py-3">Details</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-gray-100">
-                  {logs.map((log) => (
-                    <tr key={log.id} className="text-sm text-gray-700">
-                      <td className="whitespace-nowrap px-4 py-3">
-                        {new Date(log.created_at).toLocaleString()}
-                      </td>
+                  {logs.map((log) => {
+                    const summary = detailsSummary(log.details, log.action);
 
-                      <td className="px-4 py-3 font-medium text-gray-900">
-                        {log.action}
-                      </td>
+                    return (
+                      <tr key={log.id} className="text-sm text-gray-700">
+                        <td className="whitespace-nowrap px-4 py-3">
+                          {new Date(log.created_at).toLocaleString()}
+                        </td>
 
-                      <td className="px-4 py-3">
-                        {log.entity_type || '—'}
-                      </td>
+                        <td className="px-4 py-3 font-medium text-gray-900">
+                          {actionLabel(log.action)}
+                        </td>
 
-                      <td className="px-4 py-3">
-                        {log.entity_id || '—'}
-                      </td>
+                        <td className="px-4 py-3">
+                          {labelFor(log.entity_type)}
+                        </td>
 
-                      <td className="max-w-md px-4 py-3">
-                        {log.details ? (
-                          <pre className="whitespace-pre-wrap break-words text-xs text-gray-600">
-                            {JSON.stringify(log.details, null, 2)}
-                          </pre>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="px-4 py-3 font-mono text-xs">
+                          {maskUuid(log.entity_id)}
+                        </td>
+
+                        <td className="px-4 py-3 font-mono text-xs">
+                          {maskUuid(log.user_id)}
+                        </td>
+
+                        <td className="max-w-xs px-4 py-3">
+                          {summary !== '—' ? (
+                            <span className="text-gray-600">{summary}</span>
+                          ) : (
+                            <span className="text-gray-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

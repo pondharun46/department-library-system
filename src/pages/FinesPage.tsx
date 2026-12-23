@@ -18,7 +18,6 @@ import {
  *
  * Example:
  * UUID  -> FINE-0D687266
- * UUID  -> LOAN-1FD3F8A4
  *
  * The original UUID is still preserved in the database.
  */
@@ -32,6 +31,43 @@ const formatReferenceId = (
 
   return `${prefix}-${id.slice(0, 8).toUpperCase()}`;
 };
+
+function memberDisplay(fine: Fine): string {
+  const member = fine.member;
+  if (!member) return '—';
+
+  const profile = member.profile;
+  const name = profile?.full_name?.trim();
+  const email = profile?.email?.trim();
+  const memberCode = member.member_code?.trim();
+
+  if (name) {
+    return memberCode ? `${name} · ${memberCode}` : name;
+  }
+
+  if (email) return email;
+  if (memberCode) return memberCode;
+  return '—';
+}
+
+function bookLoanDisplay(fine: Fine): string {
+  const loan = fine.loan;
+  if (!loan) return '—';
+
+  const bookCopy = loan.book_copy;
+  const title = bookCopy?.book?.title;
+  const accession = bookCopy?.accession_number;
+  const dueDate = loan.due_date
+    ? new Date(loan.due_date).toLocaleDateString()
+    : null;
+
+  const parts: string[] = [];
+  if (title) parts.push(title);
+  if (accession) parts.push(`Accession: ${accession}`);
+  if (dueDate) parts.push(`Due: ${dueDate}`);
+
+  return parts.length > 0 ? parts.join(' · ') : '—';
+}
 
 export function FinesPage() {
   const [fines, setFines] = useState<Fine[]>([]);
@@ -146,11 +182,11 @@ export function FinesPage() {
                     </th>
 
                     <th className="px-4 py-3 font-semibold text-gray-700">
-                      Member ID
+                      Member
                     </th>
 
                     <th className="px-4 py-3 font-semibold text-gray-700">
-                      Loan ID
+                      Book / Loan
                     </th>
 
                     <th className="px-4 py-3 font-semibold text-gray-700">
@@ -185,10 +221,8 @@ export function FinesPage() {
                       'FINE'
                     );
 
-                    const readableLoanId = formatReferenceId(
-                      fine.loan_id,
-                      'LOAN'
-                    );
+                    const memberName = memberDisplay(fine);
+                    const bookLoan = bookLoanDisplay(fine);
 
                     return (
                       <tr
@@ -203,20 +237,20 @@ export function FinesPage() {
                           {readableFineId}
                         </td>
 
-                        {/* Member ID */}
+                        {/* Member */}
                         <td
-                          className="px-4 py-3 font-mono text-xs"
-                          title={fine.member_id}
+                          className="px-4 py-3 text-xs"
+                          title={memberName}
                         >
-                          {fine.member_id}
+                          {memberName}
                         </td>
 
-                        {/* Loan ID */}
+                        {/* Book / Loan */}
                         <td
-                          className="px-4 py-3 font-mono text-xs"
-                          title={fine.loan_id}
+                          className="px-4 py-3 text-xs"
+                          title={bookLoan}
                         >
-                          {readableLoanId}
+                          {bookLoan}
                         </td>
 
                         {/* Fine Amount */}
