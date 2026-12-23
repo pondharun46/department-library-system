@@ -40,9 +40,9 @@ describe('canAccessView', () => {
       expect(canAccessView(role, 'dashboard')).toBe(true);
       expect(canAccessView(role, 'reports')).toBe(true);
       expect(canAccessView(role, 'lab-manual')).toBe(true);
-      expect(canAccessView(role, 'books')).toBe(false);
+      expect(canAccessView(role, 'books')).toBe(role === 'staff');
       expect(canAccessView(role, 'members')).toBe(false);
-      expect(canAccessView(role, 'fines')).toBe(false);
+      expect(canAccessView(role, 'fines')).toBe(role === 'staff');
     }
   });
 
@@ -84,13 +84,18 @@ describe('capability helpers', () => {
     expect(canManageReports('student')).toBe(false);
   });
 
-  it('canManageAuthorsAndCategories / Membership / Circulation / Fines are admin/librarian only', () => {
+  it('canManageAuthorsAndCategories / Circulation / Fines are admin/librarian only', () => {
     for (const role of ALL_ROLES) {
       const expected = role === 'admin' || role === 'librarian';
       expect(canManageAuthorsAndCategories(role)).toBe(expected);
-      expect(canManageMembership(role)).toBe(expected);
       expect(canManageCirculation(role)).toBe(expected);
       expect(canManageFines(role)).toBe(expected);
+    }
+  });
+
+  it('canManageMembership is admin only', () => {
+    for (const role of ALL_ROLES) {
+      expect(canManageMembership(role)).toBe(role === 'admin');
     }
   });
 

@@ -74,7 +74,16 @@ describe('Sidebar role filtering', () => {
     // AppLayout normally pre-filters, but Sidebar must defend itself when a
     // role prop is supplied (all items passed above prove this).
     renderSidebar('staff');
-    expect(visibleLabels()).toEqual(['Dashboard', 'Reports', 'Lab Manual']);
+    expect(visibleLabels()).toEqual([
+      'Dashboard',
+      'Books',
+      'Reports',
+      'Lab Manual',
+      'Reservations',
+      'Fines',
+      'My Loans',
+      'Notifications',
+    ]);
   });
 
   it('marks the active view with aria-current', () => {

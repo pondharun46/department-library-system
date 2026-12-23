@@ -35,7 +35,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
 import { downloadCsv, parseCsvLines } from '@/lib/csv';
-import { getRoleLabel } from '@/lib/permissions';
+import { getRoleLabel, canManageMembership as canManageMembershipPermission } from '@/lib/permissions';
 import { supabase } from '@/lib/supabase';
 import {
   getMembers,
@@ -201,10 +201,9 @@ export function MembersPage() {
     useState(false);
   const [bulkForceDelete, setBulkForceDelete] = useState(false);
 
-  const canManageMembership = Boolean(
-    currentUser &&
-      ['admin', 'librarian'].includes(currentUser.role),
-  );
+  const canManageMembership = currentUser
+    ? canManageMembershipPermission(currentUser.role)
+    : false;
 
   const canCreateMembers = currentUser?.role === 'admin';
   const canEditProfiles = currentUser?.role === 'admin';

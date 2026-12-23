@@ -184,21 +184,22 @@ export function canManageAuthorsAndCategories(
 }
 
 /**
- * Only Administrator and Librarian can manage
+ * Only the sole Administrator can manage
  * library memberships from the existing membership
  * management interface.
  *
  * Creating/provisioning a completely new user account
  * is Administrator-only and is handled separately by
  * the provision-member Edge Function.
+ *
+ * The manage-member-status Edge Function also restricts
+ * status mutations to the Administrator, so librarian
+ * must not see membership-management UI controls.
  */
 export function canManageMembership(
   role: RoleId,
 ): boolean {
-  return (
-    role === 'admin' ||
-    role === 'librarian'
-  );
+  return role === 'admin';
 }
 
 /**

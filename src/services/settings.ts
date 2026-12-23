@@ -19,6 +19,21 @@ export type LibrarySettingsUpdate = Partial<
   Omit<LibrarySettings, 'id' | 'created_at' | 'updated_at'>
 >;
 
+export const DEFAULT_SETTINGS: LibrarySettings = {
+  id: 1,
+  loan_duration_days: 14,
+  max_renewals: 2,
+  student_borrow_limit: 5,
+  faculty_borrow_limit: 10,
+  fine_per_day: 1,
+  max_fine: 50,
+  reminder_days_before_due: 3,
+  reservation_expiry_days: 7,
+  block_borrowing_on_max_fine: true,
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+};
+
 export async function getLibrarySettings(): Promise<LibrarySettings> {
   const { data, error } = await supabase
     .from('library_settings')
@@ -27,13 +42,17 @@ export async function getLibrarySettings(): Promise<LibrarySettings> {
     .single();
 
   if (error) {
+    // If not found, return default settings instead of throwing
+    if (error.code === 'PGRST116') {
+      return DEFAULT_SETTINGS;
+    }
     throw new Error(
       error.message || 'Unable to load library settings.'
     );
   }
 
   if (!data) {
-    throw new Error('Library settings were not found.');
+    return DEFAULT_SETTINGS;
   }
 
   return data as LibrarySettings;

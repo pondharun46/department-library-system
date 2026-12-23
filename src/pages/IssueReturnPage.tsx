@@ -448,32 +448,20 @@ const handleReturn = (loan: LoanWithDetails) => {
       ? `Maximum renewal limit reached (${loan.renewal_count} of ${maxRenewals} renewals used)`
       : undefined;
 
-const handleRenew = (loan: LoanWithDetails) => {
-  if (!currentUser) return;
-  if (isRenewalLimitReached(loan)) {
-    setError(
-      `This loan has reached the maximum renewal limit (${loan.renewal_count} of ${maxRenewals} renewals used) and cannot be renewed again.`
-    );
-    return;
-  }
+  const handleRenew = (loan: LoanWithDetails) => {
+    if (!currentUser) return;
+    if (isRenewalLimitReached(loan)) {
+      setError(
+        `This loan has reached the maximum renewal limit (${loan.renewal_count} of ${maxRenewals} renewals used) and cannot be renewed again.`
+      );
+      return;
+    }
 
-  const currentDueDate = new Date(
-    `${loan.due_date.slice(0, 10)}T00:00:00`
-  );
-
-  currentDueDate.setDate(currentDueDate.getDate() + 1);
-
-  const nextDueDate = `${currentDueDate.getFullYear()}-${String(
-    currentDueDate.getMonth() + 1
-  ).padStart(2, '0')}-${String(
-    currentDueDate.getDate()
-  ).padStart(2, '0')}`;
-
-  setRenewLoan(loan);
-  setRenewDueDate(nextDueDate);
-  setError('');
-  setSuccess('');
-};
+    setRenewLoan(loan);
+    setRenewDueDate('');
+    setError('');
+    setSuccess('');
+  };
 
   /*
    * The 50% value is ONLY a reference for the librarian.
