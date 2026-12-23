@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  Users,
+   Users,
   Eye,
   Pencil,
   UserPlus,
@@ -188,6 +188,19 @@ export function MembersPage() {
   const [deletingMemberProfileId, setDeletingMemberProfileId] =
     useState<string | null>(null);
 
+  const [selectedMemberIds, setSelectedMemberIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{
+    current: number;
+    total: number;
+    action: string;
+  } | null>(null);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] =
+    useState(false);
+  const [bulkForceDelete, setBulkForceDelete] = useState(false);
+
   const canManageMembership = Boolean(
     currentUser &&
       ['admin', 'librarian'].includes(currentUser.role),
@@ -363,6 +376,132 @@ export function MembersPage() {
     }
   };
 
+  const clearSelection = () => {
+    setSelectedMemberIds(new Set());
+  };
+
+  const handleBulkMakeInactive = async () => {
+    const selected = profiles.filter((p) =>
+      selectedMemberIds.has(p.id),
+    );
+
+    if (selected.length === 0) return;
+
+    const confirmed = window.confirm(
+      `Deactivate ${selected.length} selected member${
+        selected.length === 1 ? '' : 's'
+      }?\nThis will block login and deactivate library memberships. Existing loans, fines, reservations, and history will be preserved.\nThis action cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setBulkProcessing(true);
+    setBulkProgress({ current: 0, total: selected.length, action: 'Deactivating' });
+    setError('');
+    setNotice('');
+
+    const results: { id: string; name: string; success: boolean; error?: string }[] = [];
+
+    for (const p of selected) {
+      try {
+        await setMemberActiveStatus(p.id, false);
+        results.push({ id: p.id, name: p.full_name || p.email, success: true });
+      } catch (cause) {
+        results.push({
+          id: p.id,
+          name: p.full_name || p.email,
+          success: false,
+          error: cause instanceof Error ? cause.message : 'Unable to deactivate.',
+        });
+      }
+      setBulkProgress((prev) => (prev ? { ...prev, current: prev.current + 1 } : prev));
+    }
+
+    setBulkProcessing(false);
+    setBulkProgress(null);
+    clearSelection();
+
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = results.filter((r) => !r.success).length;
+
+    if (failed === 0) {
+      showSuccess(`Deactivated ${succeeded} member${succeeded === 1 ? '' : 's'} successfully.`);
+    } else {
+      const failedNames = results.filter((r) => !r.success).map((r) => r.name).join(', ');
+      setError(
+        `Deactivated ${succeeded} member${succeeded === 1 ? '' : 's'}. Failed to deactivate ${failed}: ${failedNames}.`,
+      );
+    }
+
+    await loadData();
+  };
+
+  const handleBulkDeleteSelected = () => {
+    const selected = profiles.filter((p) =>
+      selectedMemberIds.has(p.id),
+    );
+
+    if (selected.length === 0) return;
+
+    setShowBulkDeleteConfirm(true);
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    const selected = profiles.filter((p) =>
+      selectedMemberIds.has(p.id),
+    );
+
+    if (selected.length === 0) {
+      setShowBulkDeleteConfirm(false);
+      return;
+    }
+
+    setShowBulkDeleteConfirm(false);
+    setBulkProcessing(true);
+    setBulkProgress({
+      current: 0,
+      total: selected.length,
+      action: 'Deleting',
+    });
+    setError('');
+    setNotice('');
+
+    const results: { id: string; name: string; success: boolean; error?: string }[] = [];
+
+    for (const p of selected) {
+      try {
+        await deleteMember(p.id, bulkForceDelete);
+        results.push({ id: p.id, name: p.full_name || p.email, success: true });
+      } catch (cause) {
+        results.push({
+          id: p.id,
+          name: p.full_name || p.email,
+          success: false,
+          error: cause instanceof Error ? cause.message : 'Unable to delete.',
+        });
+      }
+      setBulkProgress((prev) => (prev ? { ...prev, current: prev.current + 1 } : prev));
+    }
+
+    setBulkProcessing(false);
+    setBulkProgress(null);
+    clearSelection();
+    setBulkForceDelete(false);
+
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = results.filter((r) => !r.success).length;
+
+    if (failed === 0) {
+      showSuccess(`Deleted ${succeeded} member${succeeded === 1 ? '' : 's'} successfully.`);
+    } else {
+      const failedNames = results.filter((r) => !r.success).map((r) => r.name).join(', ');
+      setError(
+        `Deleted ${succeeded} member${succeeded === 1 ? '' : 's'}. Failed to delete ${failed}: ${failedNames}.`,
+      );
+    }
+
+    await loadData();
+  };
+
   const profiles = useMemo(() => {
     return allProfiles.filter((p) => {
       const q = filters.query.toLowerCase();
@@ -401,6 +540,10 @@ export function MembersPage() {
       );
     });
   }, [allProfiles, filters]);
+
+  const selectableCount = profiles.filter(
+    (p) => p.role !== 'admin' && p.id !== currentUser?.id,
+  ).length;
 
   function handleExportMembers() {
     if (profiles.length === 0) {
@@ -505,12 +648,13 @@ export function MembersPage() {
             <input
               className="input"
               value={filters.query}
-              onChange={(e) =>
+              onChange={(e) => {
                 setFilters((v) => ({
                   ...v,
                   query: e.target.value,
-                }))
-              }
+                }));
+                clearSelection();
+              }}
               placeholder="Search name, email, or ID"
               aria-label="Search members"
             />
@@ -518,12 +662,13 @@ export function MembersPage() {
             <select
               className="input"
               value={filters.role}
-              onChange={(e) =>
+              onChange={(e) => {
                 setFilters((v) => ({
                   ...v,
                   role: e.target.value as RoleId | '',
-                }))
-              }
+                }));
+                clearSelection();
+              }}
               aria-label="Filter by role"
             >
               <option value="">All roles</option>
@@ -538,13 +683,14 @@ export function MembersPage() {
             <select
               className="input"
               value={filters.memberStatus}
-              onChange={(e) =>
+              onChange={(e) => {
                 setFilters((v) => ({
                   ...v,
                   memberStatus:
                     e.target.value as MembersListFilters['memberStatus'],
-                }))
-              }
+                }));
+                clearSelection();
+              }}
               aria-label="Filter by membership status"
             >
               <option value="all">All statuses</option>
@@ -555,13 +701,14 @@ export function MembersPage() {
             <select
               className="input"
               value={filters.status}
-              onChange={(e) =>
+              onChange={(e) => {
                 setFilters((v) => ({
                   ...v,
                   status:
                     e.target.value as MembersListFilters['status'],
-                }))
-              }
+                }));
+                clearSelection();
+              }}
               aria-label="Filter by account status"
             >
               <option value="all">All account statuses</option>
@@ -579,6 +726,61 @@ export function MembersPage() {
           </div>
         </CardBody>
       </Card>
+
+      {selectedMemberIds.size > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-primary-50 border border-primary-100 rounded-lg">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-primary-900">
+              {selectedMemberIds.size} member{selectedMemberIds.size === 1 ? '' : 's'} selected
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={clearSelection}
+              disabled={bulkProcessing}
+            >
+              Clear selection
+            </Button>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleBulkMakeInactive}
+              disabled={bulkProcessing}
+            >
+              {bulkProgress?.action === 'Deactivating' ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Deactivating...
+                </>
+              ) : (
+                <>
+                  <UserX className="h-3.5 w-3.5" />
+                  Make Inactive
+                </>
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handleBulkDeleteSelected}
+              disabled={bulkProcessing}
+            >
+              {bulkProgress?.action === 'Deleting' ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Selected
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Card>
         <CardHeader
@@ -648,6 +850,30 @@ export function MembersPage() {
               <table className="w-full min-w-[1000px] text-left text-sm">
                 <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
                   <tr>
+                    <th className="px-2 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedMemberIds.size > 0 && selectedMemberIds.size === selectableCount}
+                        onChange={() => {
+                          if (selectedMemberIds.size === selectableCount) {
+                            clearSelection();
+                          } else {
+                            setSelectedMemberIds(
+                              new Set(
+                                profiles
+                                  .filter(
+                                    (p) =>
+                                      p.role !== 'admin' &&
+                                      p.id !== currentUser?.id,
+                                  )
+                                  .map((p) => p.id),
+                              ),
+                            );
+                          }
+                        }}
+                        aria-label="Select all"
+                      />
+                    </th>
                     <th className="px-5 py-3">User</th>
                     <th className="px-5 py-3">Role</th>
                     <th className="px-5 py-3">Department</th>
@@ -676,6 +902,28 @@ export function MembersPage() {
                         key={p.id}
                         className="hover:bg-gray-50"
                       >
+                        <td className="px-2 py-4">
+                          {p.role !== 'admin' && p.id !== currentUser?.id ? (
+                            <input
+                              type="checkbox"
+                              checked={selectedMemberIds.has(p.id)}
+                              onChange={() => {
+                                setSelectedMemberIds((current) => {
+                                  const next = new Set(current);
+                                  if (next.has(p.id)) {
+                                    next.delete(p.id);
+                                  } else {
+                                    next.add(p.id);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              aria-label={`Select ${p.full_name || p.email}`}
+                            />
+                          ) : (
+                            <span className="text-gray-400 text-xs">—</span>
+                          )}
+                        </td>
                         <td className="px-5 py-4">
                           <p className="font-medium text-primary-900">
                             {p.full_name || 'Unnamed User'}
@@ -883,6 +1131,62 @@ export function MembersPage() {
             await loadData();
           }}
         />
+      )}
+
+      {showBulkDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowBulkDeleteConfirm(false)} />
+          <div className="relative bg-white rounded-lg shadow-lg p-6 w-full max-w-md mx-4">
+            <h3 className="text-lg font-semibold text-primary-900 mb-2">
+              Delete {selectedMemberIds.size} member{selectedMemberIds.size === 1 ? '' : 's'}?
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              This permanently removes the selected accounts, library memberships,
+              loan history, reservations, fines, notifications, and audit records.
+              This action cannot be undone.
+            </p>
+
+            <div className="mb-4">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkForceDelete}
+                  onChange={(e) => setBulkForceDelete(e.target.checked)}
+                  className="rounded text-primary-600 focus:ring-primary-500"
+                />
+                <span className="text-sm text-gray-700">
+                  Force delete (also remove loans, fines, and reservations)
+                </span>
+              </label>
+              <p className="mt-1 text-xs text-gray-500">
+                Use only if members have active or overdue loans that block deletion.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setShowBulkDeleteConfirm(false)}
+                disabled={bulkProcessing}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleConfirmBulkDelete}
+                disabled={bulkProcessing}
+              >
+                {bulkProcessing ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" />
+                ) : (
+                  'Delete Selected'
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {changingPasswordProfile && (
@@ -2367,9 +2671,6 @@ function BulkImportStudentsEditor({
                     {header}
                   </span>
                 ))}
-                <span className="rounded-md border border-dashed border-gray-300 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-                  Date of Birth
-                </span>
               </div>
 
               <p className="mt-3 text-xs text-gray-500">
