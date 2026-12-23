@@ -10,12 +10,34 @@ export interface Fine {
   paid_at: string | null;
   created_at: string;
   updated_at: string;
+  member?: {
+    id: string;
+    member_code: string | null;
+    profile: {
+      id: string;
+      full_name: string;
+      email: string | null;
+    } | null;
+  } | null;
+  loan?: {
+    id: string;
+    due_date: string | null;
+    returned_at: string | null;
+    book_copy?: {
+      accession_number: string | null;
+      book: {
+        title: string;
+      } | null;
+    } | null;
+  } | null;
 }
 
 export async function getFines(): Promise<Fine[]> {
   const { data, error } = await supabase
     .from('fines')
-    .select('*')
+    .select(
+      '*, member:members(*, profile:profiles(*)), loan:loans(*, book_copy:book_copies!loans_book_copy_id_fkey(accession_number, book:books!book_copies_book_id_fkey(title)))'
+    )
     .order('created_at', { ascending: false });
 
   if (error) {
