@@ -12,7 +12,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useAuth } from '@/hooks/useAuth';
-import { getActiveLoans } from '@/services/loans';
+import {
+  calendarDaysBetween,
+  getActiveLoans,
+  utcCalendarDate,
+} from '@/services/loans';
 
 import type { LoanWithDetails, RoleId } from '@/types';
 
@@ -25,28 +29,10 @@ function isStaffRole(role: RoleId | undefined): boolean {
 function getDaysOverdue(
   dueDate: string
 ): number {
-  const today = new Date();
+  const today = utcCalendarDate();
+  const due = dueDate.slice(0, 10);
 
-  const dateOnly =
-    dueDate.slice(0, 10);
-
-  const due = new Date(
-    `${dateOnly}T00:00:00`
-  );
-
-  today.setHours(0, 0, 0, 0);
-  due.setHours(0, 0, 0, 0);
-
-  const difference =
-    today.getTime() - due.getTime();
-
-  return Math.max(
-    0,
-    Math.floor(
-      difference /
-        (1000 * 60 * 60 * 24)
-    )
-  );
+  return Math.max(0, calendarDaysBetween(due, today));
 }
 
 function formatDate(

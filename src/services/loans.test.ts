@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // client module so importing loans.ts does not construct a real client.
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 
-import { calendarDaysBetween, localCalendarDate } from '@/services/loans';
+import { calendarDaysBetween, utcCalendarDate } from '@/services/loans';
 
 describe('calendarDaysBetween', () => {
   it('returns 0 for the same day', () => {
@@ -43,7 +43,7 @@ describe('calendarDaysBetween', () => {
   });
 });
 
-describe('localCalendarDate', () => {
+describe('utcCalendarDate', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -52,13 +52,13 @@ describe('localCalendarDate', () => {
     vi.useRealTimers();
   });
 
-  it('formats today as a zero-padded YYYY-MM-DD date', () => {
-    vi.setSystemTime(new Date(2026, 0, 5, 12, 0, 0));
-    expect(localCalendarDate()).toBe('2026-01-05');
+  it('formats today as a zero-padded YYYY-MM-DD date in UTC', () => {
+    vi.setSystemTime(new Date('2026-01-05T12:00:00Z'));
+    expect(utcCalendarDate()).toBe('2026-01-05');
   });
 
   it('formats double-digit month and day without padding changes', () => {
-    vi.setSystemTime(new Date(2026, 11, 25, 12, 0, 0));
-    expect(localCalendarDate()).toBe('2026-12-25');
+    vi.setSystemTime(new Date('2026-12-25T12:00:00Z'));
+    expect(utcCalendarDate()).toBe('2026-12-25');
   });
 });

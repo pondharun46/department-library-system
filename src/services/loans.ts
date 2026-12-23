@@ -196,13 +196,13 @@ function normalizeLoanError(error: unknown, fallback: string): Error {
 );
 }
 
-export function localCalendarDate(): string {
+export function utcCalendarDate(): string {
   const today = new Date();
 
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
+  return `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(
     2,
     '0'
-  )}-${String(today.getDate()).padStart(2, '0')}`;
+  )}-${String(today.getUTCDate()).padStart(2, '0')}`;
 }
 
 /** Difference in calendar days, independent of local UTC offset and DST. */
@@ -240,7 +240,7 @@ function validateDueDate(dueDate: string): void {
     throw new Error('Choose a valid due date.');
   }
 
-  if (dueDate < localCalendarDate()) {
+  if (dueDate < utcCalendarDate()) {
     throw new Error(
       'Due date must be today or a future date.'
     );

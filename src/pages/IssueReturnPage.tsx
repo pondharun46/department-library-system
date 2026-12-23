@@ -28,7 +28,7 @@ import {
   issueBook,
   renewBook,
   returnBookWithCondition,
-  localCalendarDate,
+  utcCalendarDate,
   calendarDaysBetween,
 } from '@/services/loans';
 import { getLibrarySettings } from '@/services/settings';
@@ -259,7 +259,7 @@ const [renewDueDate, setRenewDueDate] =
 
   const filteredActiveLoans = useMemo(() => {
     const q = activeLoanSearch.trim().toLowerCase();
-    const todayDate = localCalendarDate();
+    const todayDate = utcCalendarDate();
     return activeLoans.filter((loan) => {
       const isOverdue = loan.due_date.slice(0, 10) < todayDate;
       if (activeLoanStatusFilter === 'overdue' && !isOverdue) {
@@ -308,7 +308,7 @@ const [renewDueDate, setRenewDueDate] =
       return;
     }
 
-    const todayDate = localCalendarDate();
+    const todayDate = utcCalendarDate();
 
     const filename = downloadCsv(
       'active-loans',
@@ -386,7 +386,7 @@ const [renewDueDate, setRenewDueDate] =
     memberActiveLoansCount < borrowLimit;
   const handleIssue = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedMember?.member || !selectedCopy || !currentUser) {
+    if (processing || !selectedMember?.member || !selectedCopy || !currentUser) {
       return;
     }
     setProcessing(true);
@@ -492,10 +492,12 @@ const handleReturn = (loan: LoanWithDetails) => {
       returnResolution === 'charge'
     );
   const enteredChargeAmount = Number(librarianCharge);
+  const maxFine = librarySettings?.max_fine ?? Infinity;
   const hasValidLibrarianAmount =
     librarianCharge.trim() !== '' &&
     Number.isFinite(enteredChargeAmount) &&
-    enteredChargeAmount > 0;
+    enteredChargeAmount > 0 &&
+    enteredChargeAmount <= maxFine;
   const requiresReplacementVerification =
     requiresResolution && returnResolution === 'replace';
   const enteredReplacementPrice = Number(replacementPriceInput);
@@ -527,9 +529,19 @@ const handleReturn = (loan: LoanWithDetails) => {
       requiresLibrarianAmount &&
       !hasValidLibrarianAmount
     ) {
-      setError(
-        'Please enter the amount decided by the librarian.'
-      );
+      if (
+        librarianCharge.trim() !== '' &&
+        Number.isFinite(enteredChargeAmount) &&
+        enteredChargeAmount > maxFine
+      ) {
+        setError(
+          `Fine amount exceeds the maximum allowed fine of ₹${maxFine.toFixed(
+            2
+          )}.`
+        );
+      } else {
+        setError('Please enter the amount decided by the librarian.');
+      }
       return;
     }
     if (requiresReplacementVerification) {
@@ -591,7 +603,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                   ? getBookReferencePrice(returnLoan)
                   : enteredReplacementPrice,
               location: replacementLocation.trim() || null,
-              acquired_date: localCalendarDate(),
+              acquired_date: utcCalendarDate(),
             },
           );
           replacementCopyCreated = true;
@@ -1050,7 +1062,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                         type="date"
                         className="input w-full pr-11"
                         required
-                        min={localCalendarDate()}
+                        min={utcCalendarDate()}
 
                         value={dueDate}
                         onChange={(e) => setDueDate(e.target.value)}
@@ -1167,7 +1179,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {paginatedActiveLoans.map((loan) => {
-                      const todayDate = localCalendarDate();
+                      const todayDate = utcCalendarDate();
                       const isOverdue =
                         loan.due_date.slice(0, 10) <
                         todayDate;

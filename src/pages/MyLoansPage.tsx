@@ -19,7 +19,7 @@ import {
   calendarDaysBetween,
   getMyLoanHistory,
   getMyLoans,
-  localCalendarDate,
+  utcCalendarDate,
   selfRenewBook,
 } from '@/services/loans';
 import { getLibrarySettings } from '@/services/settings';
@@ -52,16 +52,13 @@ export function MyLoansPage() {
   const [loans, setLoans] = useState<LoanWithDetails[]>([]);
   const [history, setHistory] = useState<LoanWithDetails[]>([]);
   const [maxRenewals, setMaxRenewals] = useState<number | null>(null);
-  const [loanDurationDays, setLoanDurationDays] = useState<number | null>(
-    null
-  );
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [renewingLoanId, setRenewingLoanId] = useState<string | null>(null);
 
-  const today = useMemo(() => localCalendarDate(), []);
+  const today = useMemo(() => utcCalendarDate(), []);
 
   const loadLoans = useCallback(async () => {
     try {
@@ -77,7 +74,6 @@ export function MyLoansPage() {
       setLoans(activeLoans);
       setHistory(loanHistory);
       setMaxRenewals(settings.max_renewals);
-      setLoanDurationDays(settings.loan_duration_days);
     } catch (err) {
       setError(
         err instanceof Error
@@ -99,25 +95,6 @@ export function MyLoansPage() {
     [maxRenewals]
   );
 
-  /** Mirrors the server-side self_renew_book due-date computation. */
-  const proposedDueDate = useCallback(
-    (loan: LoanWithDetails): string | null => {
-      if (loanDurationDays === null) return null;
-
-      const dueDate = loan.due_date.slice(0, 10);
-      const anchor = dueDate > today ? dueDate : today;
-      const proposed = new Date(`${anchor}T00:00:00`);
-      proposed.setDate(proposed.getDate() + loanDurationDays);
-
-      const year = proposed.getFullYear();
-      const month = String(proposed.getMonth() + 1).padStart(2, '0');
-      const day = String(proposed.getDate()).padStart(2, '0');
-
-      return `${year}-${month}-${day}`;
-    },
-    [loanDurationDays, today]
-  );
-
   const handleRenew = useCallback(
     async (loan: LoanWithDetails) => {
       if (isRenewalLimitReached(loan)) {
@@ -127,11 +104,8 @@ export function MyLoansPage() {
         return;
       }
 
-      const proposed = proposedDueDate(loan);
       const confirmed = window.confirm(
-        proposed
-          ? `Renew "${loan.book_copy.book.title}"? Your new due date will be ${formatDate(proposed)}.`
-          : `Renew "${loan.book_copy.book.title}"?`
+        `Renew "${loan.book_copy.book.title}"?`
       );
 
       if (!confirmed) return;
@@ -173,7 +147,7 @@ export function MyLoansPage() {
         setRenewingLoanId(null);
       }
     },
-    [isRenewalLimitReached, maxRenewals, proposedDueDate]
+    [isRenewalLimitReached, maxRenewals]
   );
 
   const canRenew = profile ? canSelfRenew(profile.role) : false;

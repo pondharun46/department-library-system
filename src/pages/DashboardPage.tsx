@@ -24,7 +24,7 @@ import { formatRelativeTime } from '@/utils';
 import { canAccessView, getRoleLabel } from '@/lib/permissions';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
-import { calendarDaysBetween, localCalendarDate } from '@/services/loans';
+import { calendarDaysBetween, utcCalendarDate } from '@/services/loans';
 
 import {
   getBooks,
@@ -328,7 +328,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const now = new Date();
 
-  const today = localCalendarDate();
+  const today = utcCalendarDate();
 
   const currentMonth = monthKey(now);
 
