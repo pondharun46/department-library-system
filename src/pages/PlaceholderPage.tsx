@@ -238,6 +238,17 @@ export function LibrarySettingsPage({
         </div>
       )}
 
+      <div className="rounded-lg border border-warning-100 bg-warning-50 px-4 py-3 text-sm text-warning-700">
+        <p className="font-medium">
+          Library settings are managed in Supabase.
+        </p>
+        <p className="mt-1 text-xs text-warning-600">
+          This UI preview is coming soon. Change borrowing limits, fines,
+          reminders, and reservation rules directly in the Supabase dashboard
+          until the settings editor is fully available.
+        </p>
+      </div>
+
       <Card>
         <CardHeader
           title="Library policy settings"

@@ -17,18 +17,24 @@ import type { NavItem, RoleId, ViewId } from '@/types';
  * - Lab manuals
  *
  * Librarian:
- * - Books
- * - Members
- * - Circulation
- * - Reservations
- * - Fines
- * - Reports
- * - Lab manuals
+  * - Books
+  * - Members
+  * - Circulation
+  * - Reservations
+  * - Fines
+  * - Overdue Books
+  * - Reports
+  * - Lab manuals
  *
  * Staff:
- * - Dashboard
- * - Reports
- * - Lab manuals
+  * - Dashboard
+  * - Books
+  * - Reports
+  * - Lab manuals
+  * - Reservations
+  * - Fines
+  * - My Loans (self-service)
+  * - Notifications
  *
  * Faculty:
  * - Dashboard
@@ -83,13 +89,19 @@ const rolePermissions: Record<RoleId, ViewId[]> = {
     'issue-return',
     'reservations',
     'fines',
+    'overdue-books',
     'notifications',
   ],
 
   staff: [
     'dashboard',
+    'books',
     'reports',
     'lab-manual',
+    'reservations',
+    'fines',
+    'my-loans',
+    'notifications',
   ],
 
   faculty: [
@@ -217,15 +229,19 @@ export function canManageCirculation(
 }
 
 /**
- * Students and Faculty (the member-bearing roles) can view their own
+ * Students, Faculty, and Staff (member-bearing roles) can view their own
  * loans and renew them themselves through the self_renew_book RPC.
  *
- * Staff renewal (renewBook) remains Administrator/Librarian-only via
+ * Librarian renewal (renewBook) remains Administrator/Librarian-only via
  * canManageCirculation; ownership itself is enforced server-side in
  * the RPC, this helper only drives the UI.
  */
 export function canSelfRenew(role: RoleId): boolean {
-  return role === 'student' || role === 'faculty';
+  return (
+    role === 'student' ||
+    role === 'faculty' ||
+    role === 'staff'
+  );
 }
 
 /**

@@ -1412,6 +1412,231 @@ export function DashboardPage({
       </div>
 
       {/* -------------------------------------------------- */}
+      {/* ROLE OVERVIEW                                      */}
+      {/* -------------------------------------------------- */}
+
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        {role === 'librarian' && (
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate('books')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Book Titles
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.books}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Total titles in catalog
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('members')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-success-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Members
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-success-700">
+                    {loading ? '—' : data.members}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-success-50 text-success-700">
+                  <Users className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.newMembersThisMonth} new this month
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('overdue-books')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-error-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Overdue Books
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-error-700">
+                    {loading ? '—' : data.overdue}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-error-50 text-error-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Requires follow-up
+              </p>
+            </button>
+          </>
+        )}
+
+        {(role === 'staff' || role === 'faculty') && (
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate('books')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Book Titles
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.books}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Total titles in catalog
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('reservations')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Reservations
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.reservations}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <CalendarDays className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.pendingReservations} pending
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('my-loans')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-accent-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    My Loans
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-accent-700">
+                    {loading ? '—' : data.issued}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent-50 text-accent-700">
+                  <ArrowRightLeft className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Currently issued copies
+              </p>
+            </button>
+          </>
+        )}
+
+        {role === 'hod' && (
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Project Reports
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.reports}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <FileText className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.newReportsThisMonth} added this month
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('lab-manual')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Lab Manuals
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.labManuals}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <FlaskConical className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.newManualsThisMonth} added this month
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('books')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Book Titles
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.books}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Total titles in catalog
+              </p>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* -------------------------------------------------- */}
       {/* ACTIVITY + ATTENTION                               */}
       {/* -------------------------------------------------- */}
 

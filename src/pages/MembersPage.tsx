@@ -727,7 +727,7 @@ export function MembersPage() {
         </CardBody>
       </Card>
 
-      {selectedMemberIds.size > 0 && (
+      {selectedMemberIds.size > 0 && canManageAccountStatus && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 bg-primary-50 border border-primary-100 rounded-lg">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-primary-900">

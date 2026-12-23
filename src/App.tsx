@@ -246,7 +246,26 @@ export default function App() {
         activeView,
       )
     ) {
-      setActiveView('dashboard');
+      const defaultViews: ViewId[] = [
+        'dashboard',
+        'books',
+        'members',
+        'issue-return',
+        'reservations',
+        'fines',
+        'overdue-books',
+        'my-loans',
+        'notifications',
+        'reports',
+        'lab-manual',
+        'settings',
+        'audit-logs',
+      ];
+      setActiveView(
+        defaultViews.find(
+          (v) => canAccessView(profile.role, v),
+        ) ?? 'dashboard',
+      );
     }
   }, [profile, activeView]);
 
