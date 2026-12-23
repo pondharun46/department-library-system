@@ -14,7 +14,7 @@ interface BulkStudentInput {
   department?: unknown;
   year?: unknown;
   section?: unknown;
-  dateOfBirth?: unknown;
+  dateOfBirth: unknown;
 }
 
 interface ValidatedStudent {
@@ -239,7 +239,9 @@ function validateStudent(
     errors.push(`Row ${rowNumber}: Year must be between 1 and 4.`);
   }
   if (!section) errors.push(`Row ${rowNumber}: Section is required.`);
-  if (rawDob && !dobPassword) {
+  if (!rawDob) {
+    errors.push(`Row ${rowNumber}: Date of Birth is required.`);
+  } else if (!dobPassword) {
     errors.push(`Row ${rowNumber}: Invalid Date of Birth format (use DD-MM-YYYY or YYYY-MM-DD).`);
   }
 

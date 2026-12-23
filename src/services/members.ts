@@ -22,7 +22,7 @@ export interface ProvisionMemberInput {
     | 'hod'
     | 'librarian';
   department: string;
-  dateOfBirth?: string;
+  dateOfBirth: string;
   registerNumber?: string;
   year?: number;
   section?: string;
@@ -96,7 +96,7 @@ export interface BulkStudentImportRow {
   department: string;
   year: number;
   section: string;
-  dateOfBirth?: string;
+  dateOfBirth: string;
 }
 
 export const CLIENT_BATCH_SIZE = 10;

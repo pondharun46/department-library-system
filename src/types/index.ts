@@ -265,6 +265,7 @@ export interface Member {
   max_books: number;
   membership_date: string;
   expiry_date: string | null;
+  date_of_birth?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -287,6 +288,7 @@ export interface MemberWriteInput {
   max_books: number;
   membership_date: string;
   expiry_date?: string | null;
+  date_of_birth: string;
   is_active?: boolean;
 }
 
@@ -302,6 +304,7 @@ export interface ProfileWriteInput {
   employee_id?: string | null;
   year?: number | null;
   section?: string | null;
+  role?: RoleId;
 }
 
 export interface Loan {

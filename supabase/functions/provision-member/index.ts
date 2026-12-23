@@ -11,7 +11,7 @@ interface ProvisionMemberInput {
   email: string;
   role: Role;
   department: string;
-  dateOfBirth?: string;
+  dateOfBirth: string;
   registerNumber?: string;
   year?: number;
   section?: string;
@@ -161,8 +161,8 @@ export default {
       const email = input.email?.trim().toLowerCase() ?? "";
       const role = input.role;
       const department = input.department?.trim() ?? "";
-      const rawDob = input.dateOfBirth?.trim() ?? "";
-      const dobPassword = rawDob ? parseDobToDdmmyyyy(rawDob) : null;
+      const rawDob = input.dateOfBirth.trim();
+      const dobPassword = parseDobToDdmmyyyy(rawDob);
       const registerNumber = input.registerNumber?.trim() ?? "";
       const section = input.section?.trim() ?? "";
       const employeeId = input.employeeId?.trim() ?? "";
@@ -195,7 +195,11 @@ export default {
         return errorResponse("Department is required.");
       }
 
-      if (rawDob && !dobPassword) {
+      if (!rawDob) {
+        return errorResponse("Date of Birth is required.");
+      }
+
+      if (!dobPassword) {
         return errorResponse(
           "Invalid Date of Birth format (use DD-MM-YYYY or YYYY-MM-DD).",
         );

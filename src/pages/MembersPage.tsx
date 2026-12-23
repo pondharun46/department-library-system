@@ -91,7 +91,35 @@ const REQUIRED_CSV_HEADERS = [
   'Department',
   'Year',
   'Section',
+  'Date of Birth',
 ];
+
+function parseDobToDdmmyyyy(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // YYYY-MM-DD (HTML <input type="date"> / ISO)
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const [, yyyy, mm, dd] = isoMatch;
+    return `${dd}${mm}${yyyy}`;
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const [, dd, mm, yyyy] = dmyMatch;
+    return `${dd}${mm}${yyyy}`;
+  }
+
+  // DDMMYYYY
+  const compactMatch = /^(\d{8})$/.exec(trimmed);
+  if (compactMatch) {
+    return compactMatch[1];
+  }
+
+  return null;
+}
 
 interface PendingInvitation {
   fullName: string;
@@ -1378,12 +1406,23 @@ function AddMemberEditor({
         throw new Error('Department is required.');
       }
 
+      if (!dateOfBirth) {
+        throw new Error('Date of Birth is required.');
+      }
+
+      const dobPassword = parseDobToDdmmyyyy(dateOfBirth);
+      if (!dobPassword) {
+        throw new Error(
+          'Invalid Date of Birth format (use DD-MM-YYYY or YYYY-MM-DD).',
+        );
+      }
+
       const input: ProvisionMemberInput = {
         fullName,
         email,
         role,
         department,
-        ...(dateOfBirth ? { dateOfBirth } : {}),
+        dateOfBirth,
       };
 
       if (isStudent) {
@@ -1546,10 +1585,11 @@ function AddMemberEditor({
           />
         </Field>
 
-        <Field label="Date of Birth">
+        <Field label="Date of Birth *">
           <input
             className="input"
             type="date"
+            required
             value={fields.dateOfBirth}
             onChange={(e) =>
               setField('dateOfBirth', e.target.value)
@@ -1706,11 +1746,6 @@ function BulkImportStudentsEditor({
   const [trackedResults, setTrackedResults] = useState<
     BulkTrackedRowResult[]
   >([]);
-  const [copiedInvitationRow, setCopiedInvitationRow] =
-    useState<string | null>(null);
-  const [invitationCopyError, setInvitationCopyError] = useState('');
-  const [showInvitationLinkRow, setShowInvitationLinkRow] =
-    useState<string | null>(null);
 
   const validRows = rows.filter(
     (row) => row.errors.length === 0,
@@ -1748,32 +1783,12 @@ function BulkImportStudentsEditor({
   );
   const processedCount = trackedResults.length - notSubmittedCount;
 
-  const handleCopyInvitation = async (rowKey: string, link: string) => {
-    setInvitationCopyError('');
-    try {
-      await copyInvitationLink(link);
-      setCopiedInvitationRow(rowKey);
-      setShowInvitationLinkRow(null);
-    } catch (cause) {
-      setCopiedInvitationRow(null);
-      setShowInvitationLinkRow(rowKey);
-      setInvitationCopyError(
-        cause instanceof Error
-          ? cause.message
-          : 'Unable to copy the invitation link.',
-      );
-    }
-  };
-
   const handleFile = async (file: File) => {
     setFormError('');
     setImportCompleted(false);
     setBatchProgress(null);
     setImportStoppedReason('');
     setTrackedResults([]);
-    setCopiedInvitationRow(null);
-    setInvitationCopyError('');
-    setShowInvitationLinkRow(null);
     setRows([]);
     setFileName('');
 
@@ -1932,9 +1947,6 @@ function BulkImportStudentsEditor({
 
     setFormError('');
     setImportStoppedReason('');
-    setCopiedInvitationRow(null);
-    setInvitationCopyError('');
-    setShowInvitationLinkRow(null);
     setImporting(true);
     setImportCompleted(false);
 
@@ -1989,7 +2001,7 @@ function BulkImportStudentsEditor({
           department: row.department,
           year: row.year as number,
           section: row.section,
-          ...(row.dateOfBirth ? { dateOfBirth: row.dateOfBirth } : {}),
+          dateOfBirth: row.dateOfBirth,
         }));
 
         try {
@@ -2031,7 +2043,7 @@ function BulkImportStudentsEditor({
                 outcome: 'created',
                 invitationLink: serverRow.invitationLink,
                 message:
-                  'Account, profile, and library membership created. Share this one-time link privately with the student.',
+                  'Account, profile, and library membership created. Initial password is set from the student\'s date of birth (DDMMYYYY).',
               };
             } else if (serverRow.cleanupStatus === 'cleanup_warning') {
               workingResults[resultIndex] = {
@@ -2214,7 +2226,7 @@ function BulkImportStudentsEditor({
                   <p className="mt-1 text-xs">
                     {importing
                       ? `Processed ${processedCount} of ${trackedResults.length} students so far. Do not close this window until processing stops.`
-                      : `Batch ${batchProgress.currentBatch} of ${batchProgress.totalBatches}: ${createdCount} created with private invitation links, ${failedCount} rolled back, ${rejectedCount} rejected before creation, ${manualReviewCount} requiring manual review, ${notSubmittedCount} not yet submitted.`}
+                      : `Batch ${batchProgress.currentBatch} of ${batchProgress.totalBatches}: ${createdCount} created, ${failedCount} rolled back, ${rejectedCount} rejected before creation, ${manualReviewCount} requiring manual review, ${notSubmittedCount} not yet submitted.`}
                   </p>
 
                   {importStoppedReason && (
@@ -2275,8 +2287,9 @@ function BulkImportStudentsEditor({
                   <p className="mt-1 text-xs text-primary-700">
                     Upload a CSV containing the student details.
                     The system will validate every row before
-                    any account is created. Optional Date of Birth
-                    (DD-MM-YYYY or YYYY-MM-DD) sets the initial password as DDMMYYYY.
+                    any account is created. Date of Birth
+                    (DD-MM-YYYY or YYYY-MM-DD) is required for
+                    each student and sets the initial password as DDMMYYYY.
                   </p>
                 </div>
               </div>
@@ -2355,7 +2368,7 @@ function BulkImportStudentsEditor({
                   </span>
                 ))}
                 <span className="rounded-md border border-dashed border-gray-300 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-                  Date of Birth (optional)
+                  Date of Birth
                 </span>
               </div>
 
@@ -2514,8 +2527,8 @@ function BulkImportStudentsEditor({
                     <p className="mt-1 text-xs">
                       Continue to send these rows sequentially in batches
                       of {CLIENT_BATCH_SIZE} for duplicate checking and
-                      account creation. A private invitation link
-                      will be generated for each successful student.
+                      account creation. Initial passwords are set from each
+                      student's date of birth (DDMMYYYY).
                     </p>
                   </div>
                 )}
@@ -2533,7 +2546,6 @@ function BulkImportStudentsEditor({
                   <th className="px-4 py-3">Student</th>
                   <th className="px-4 py-3">Register Number</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Invitation</th>
                   <th className="px-4 py-3">Details</th>
                 </tr>
               </thead>
@@ -2613,56 +2625,7 @@ function BulkImportStudentsEditor({
                       </td>
 
                       <td className="px-4 py-3 text-xs text-gray-600">
-                        {result.outcome === 'created' && result.invitationLink ? (
-                          <div className="space-y-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={() =>
-                                void handleCopyInvitation(
-                                  rowKey,
-                                  result.invitationLink ?? '',
-                                )
-                              }
-                            >
-                              {copiedInvitationRow === rowKey
-                                ? <Check className="h-3.5 w-3.5" />
-                                : <Copy className="h-3.5 w-3.5" />}
-                              {copiedInvitationRow === rowKey
-                                ? 'Copied'
-                                : 'Copy link'}
-                            </Button>
-                            <button
-                              type="button"
-                              className="block text-xs text-primary-700 underline"
-                              onClick={() =>
-                                setShowInvitationLinkRow((current) =>
-                                  current === rowKey ? null : rowKey,
-                                )
-                              }
-                            >
-                              {showInvitationLinkRow === rowKey
-                                ? 'Hide link'
-                                : 'Show link'}
-                            </button>
-                            {showInvitationLinkRow === rowKey && (
-                              <input
-                                className="input min-w-[260px] text-xs"
-                                readOnly
-                                value={result.invitationLink}
-                                onFocus={(event) => event.currentTarget.select()}
-                                aria-label={`Invitation link for ${result.fullName}`}
-                              />
-                            )}
-                          </div>
-                        ) : result.outcome === 'rejected_not_created' ? (
-                          'Not issued'
-                        ) : result.outcome === 'not_submitted' ? (
-                          'Not sent'
-                        ) : (
-                          'Unavailable'
-                        )}
+                        {result.message}
                       </td>
 
                       <td className="px-4 py-3 text-xs text-gray-600">
@@ -2676,12 +2639,6 @@ function BulkImportStudentsEditor({
           </div>
         )}
 
-        {invitationCopyError && (
-          <p className="text-xs text-error-700" role="alert">
-            {invitationCopyError}
-          </p>
-        )}
-
         {manualReviewCount > 0 && (
           <div className="rounded-lg border border-error-100 bg-error-50 p-3 text-xs text-error-700">
             {manualReviewCount} {manualReviewCount === 1 ? 'row requires' : 'rows require'} manual review in the Members directory because an outcome was unknown after a timeout/network error or cleanup was incomplete. Do not blindly retry uncertain batches.
@@ -2690,7 +2647,9 @@ function BulkImportStudentsEditor({
 
         {createdCount > 0 && (
           <div className="rounded-lg border border-warning-100 bg-warning-50 p-3 text-xs text-warning-800">
-            Each invitation link is a private, single-use credential. Copy each link and send it only to the matching student. Do not post links in a group or public channel. Links are not emailed automatically.
+            Accounts were created with initial passwords derived from each
+            student's date of birth (DDMMYYYY format). Share credentials privately
+            with each student. Accounts are not emailed automatically.
           </div>
         )}
 
@@ -2823,11 +2782,8 @@ function parseStudentCsv(
     departmentIndex,
     yearIndex,
     sectionIndex,
+    dobIndex,
   ] = requiredIndexes;
-
-  const dobIndex = normalizedHeaders.findIndex((header) =>
-    ['date of birth', 'dob', 'date_of_birth'].includes(header),
-  );
 
   const seenEmails = new Set<string>();
   const seenRegisterNumbers = new Set<string>();
@@ -2861,7 +2817,7 @@ function parseStudentCsv(
         columns[sectionIndex]?.trim() ?? '';
 
       const dateOfBirth =
-        dobIndex === -1 ? '' : (columns[dobIndex]?.trim() ?? '');
+        columns[dobIndex]?.trim() ?? '';
 
       const parsedYear =
         yearText === ''
@@ -2915,6 +2871,15 @@ function parseStudentCsv(
         errors.push('Section is required.');
       }
 
+      const dobPassword = parseDobToDdmmyyyy(dateOfBirth);
+      if (!dateOfBirth) {
+        errors.push('Date of Birth is required.');
+      } else if (!dobPassword) {
+        errors.push(
+          'Invalid Date of Birth format (use DD-MM-YYYY or YYYY-MM-DD).',
+        );
+      }
+
       if (email) {
         if (seenEmails.has(email)) {
           errors.push(
@@ -2958,11 +2923,15 @@ function ProfileEditor({
   onClose: () => void;
   onSave: (input: ProfileWriteInput) => Promise<void>;
 }) {
+  type ProfileEditorFields = ProfileWriteInput & {
+    is_active: boolean;
+  };
+
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
   const [fields, setFields] =
-    useState<ProfileWriteInput>({
+    useState<ProfileEditorFields>({
       full_name: profile.full_name,
       phone: profile.phone ?? '',
       department: profile.department ?? '',
@@ -2970,11 +2939,26 @@ function ProfileEditor({
         profile.register_number ?? '',
       employee_id:
         profile.employee_id ?? '',
+      year: profile.year ?? null,
+      section: profile.section ?? '',
+      role: profile.role,
+      is_active: profile.is_active,
     });
 
-  const setField = (
-    name: keyof ProfileWriteInput,
-    value: string,
+  const isStudent = fields.role === 'student';
+
+  const roles: RoleId[] = [
+    'student',
+    'faculty',
+    'staff',
+    'hod',
+    'librarian',
+    'admin',
+  ];
+
+  const setField = <K extends keyof ProfileEditorFields>(
+    name: K,
+    value: ProfileEditorFields[K],
   ) =>
     setFields((current) => ({
       ...current,
@@ -2988,7 +2972,55 @@ function ProfileEditor({
     setFormError('');
 
     try {
-      await onSave(fields);
+      const fullName = fields.full_name.trim();
+
+      if (!fullName) {
+        throw new Error('Full name is required.');
+      }
+
+      if (isStudent) {
+        const year = Number(fields.year);
+        if (
+          !Number.isInteger(year) ||
+          year < 1 ||
+          year > 4
+        ) {
+          throw new Error(
+            'Year must be between 1 and 4.',
+          );
+        }
+
+        const section = (fields.section ?? '').trim();
+        if (!section) {
+          throw new Error('Section is required.');
+        }
+      }
+
+      const input: ProfileWriteInput = {
+        full_name: fullName,
+        phone: (fields.phone ?? '').trim() || null,
+        department: (fields.department ?? '').trim() || null,
+        register_number:
+          (fields.register_number ?? '').trim() || null,
+        employee_id:
+          (fields.employee_id ?? '').trim() || null,
+        year: isStudent
+          ? Number(fields.year)
+          : null,
+        section: isStudent
+          ? (fields.section ?? '').trim() || null
+          : null,
+        role: fields.role,
+      };
+
+      await onSave(input);
+
+      if (fields.is_active !== profile.is_active) {
+        await setMemberActiveStatus(
+          profile.id,
+          fields.is_active,
+        );
+      }
     } catch (cause) {
       setFormError(
         cause instanceof Error
@@ -3004,6 +3036,7 @@ function ProfileEditor({
     <Modal
       title="Edit Profile"
       onClose={saving ? () => undefined : onClose}
+      maxWidth="max-w-xl"
     >
       <form
         onSubmit={(event) => void submit(event)}
@@ -3017,6 +3050,18 @@ function ProfileEditor({
           />
         )}
 
+        <div className="rounded-lg border border-primary-100 bg-primary-50 p-3 text-sm text-primary-800">
+          <p className="font-medium">
+            Profile details
+          </p>
+          <p className="mt-1 text-xs text-primary-700">
+            Changes to Role and Account Status take
+            effect immediately. Email cannot be changed
+            here; contact support to update the login
+            email address.
+          </p>
+        </div>
+
         <Field label="Full Name *">
           <input
             className="input"
@@ -3029,6 +3074,26 @@ function ProfileEditor({
               )
             }
           />
+        </Field>
+
+        <Field label="Role *">
+          <select
+            className="input"
+            required
+            value={fields.role}
+            onChange={(e) =>
+              setField(
+                'role',
+                e.target.value as RoleId,
+              )
+            }
+          >
+            {roles.map((role) => (
+              <option key={role} value={role}>
+                {getRoleLabel(role)}
+              </option>
+            ))}
+          </select>
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -3055,32 +3120,95 @@ function ProfileEditor({
             />
           </Field>
 
-          <Field label="Register Number (Student)">
-            <input
-              className="input"
-              value={fields.register_number ?? ''}
-              onChange={(e) =>
-                setField(
-                  'register_number',
-                  e.target.value,
-                )
-              }
-            />
-          </Field>
+          {isStudent ? (
+            <>
+              <Field label="Register Number">
+                <input
+                  className="input"
+                  value={fields.register_number ?? ''}
+                  onChange={(e) =>
+                    setField(
+                      'register_number',
+                      e.target.value,
+                    )
+                  }
+                />
+              </Field>
 
-          <Field label="Employee ID (Staff/Faculty)">
-            <input
-              className="input"
-              value={fields.employee_id ?? ''}
-              onChange={(e) =>
-                setField(
-                  'employee_id',
-                  e.target.value,
-                )
-              }
-            />
-          </Field>
+              <Field label="Year *">
+                <select
+                  className="input"
+                  required
+                  value={String(
+                    fields.year ?? '1',
+                  )}
+                  onChange={(e) =>
+                    setField(
+                      'year',
+                      Number(e.target.value),
+                    )
+                  }
+                >
+                  <option value="1">1st Year</option>
+                  <option value="2">2nd Year</option>
+                  <option value="3">3rd Year</option>
+                  <option value="4">4th Year</option>
+                </select>
+              </Field>
+
+              <Field label="Section *">
+                <input
+                  className="input"
+                  required
+                  value={fields.section ?? ''}
+                  onChange={(e) =>
+                    setField(
+                      'section',
+                      e.target.value,
+                    )
+                  }
+                  placeholder="Example: A"
+                />
+              </Field>
+            </>
+          ) : (
+            <Field label="Employee ID">
+              <input
+                className="input"
+                value={fields.employee_id ?? ''}
+                onChange={(e) =>
+                  setField(
+                    'employee_id',
+                    e.target.value,
+                  )
+                }
+              />
+            </Field>
+          )}
         </div>
+
+        <Field label="Account Status">
+          <select
+            className="input"
+            value={fields.is_active ? 'active' : 'inactive'}
+            onChange={(e) =>
+              setField(
+                'is_active',
+                e.target.value === 'active',
+              )
+            }
+          >
+            <option value="active">Active</option>
+            <option value="inactive">
+              Inactive (block login)
+            </option>
+          </select>
+          <p className="mt-1 text-xs text-gray-500">
+            Changing status blocks or restores login and
+            library membership access. Existing loans,
+            fines, and history are preserved.
+          </p>
+        </Field>
 
         <div className="flex justify-end gap-3 pt-2">
           <Button
@@ -3113,13 +3241,17 @@ function MemberEditor({
   onClose: () => void;
   onSave: (input: MemberWriteInput) => Promise<void>;
 }) {
+  type MemberEditorFields = MemberWriteInput & {
+    date_of_birth: string;
+  };
+
   const defaultType = profile.role;
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
   const [fields, setFields] =
-    useState<MemberWriteInput>({
+    useState<MemberEditorFields>({
       member_code:
         profile.member?.member_code ??
         profile.register_number ??
@@ -3138,13 +3270,13 @@ function MemberEditor({
         profile.member?.expiry_date ?? '',
       is_active:
         profile.member?.is_active ?? true,
+      date_of_birth:
+        profile.member?.date_of_birth ?? '',
     });
 
-  const setField = <
-    K extends keyof MemberWriteInput,
-  >(
+  const setField = <K extends keyof MemberEditorFields>(
     name: K,
-    value: MemberWriteInput[K],
+    value: MemberEditorFields[K],
   ) =>
     setFields((current) => ({
       ...current,
@@ -3158,10 +3290,19 @@ function MemberEditor({
     setFormError('');
 
     try {
+      const dobPassword = parseDobToDdmmyyyy(fields.date_of_birth);
+      if (!dobPassword) {
+        throw new Error(
+          'Date of Birth is required and must be a valid date (DD-MM-YYYY or YYYY-MM-DD).',
+        );
+      }
+
       await onSave({
         ...fields,
         expiry_date:
           fields.expiry_date || null,
+        date_of_birth:
+          fields.date_of_birth,
         is_active:
           profile.member?.is_active ?? true,
       });
@@ -3261,6 +3402,25 @@ function MemberEditor({
                 )
               }
             />
+          </Field>
+
+          <Field label="Date of Birth *">
+            <input
+              className="input"
+              type="date"
+              required
+              value={fields.date_of_birth}
+              onChange={(e) =>
+                setField(
+                  'date_of_birth',
+                  e.target.value,
+                )
+              }
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              Used to derive the initial DDMMYYYY
+              password for first-time sign-in.
+            </p>
           </Field>
 
           <Field label="Expiry Date">
