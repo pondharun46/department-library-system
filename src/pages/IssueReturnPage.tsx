@@ -493,12 +493,10 @@ const handleReturn = (loan: LoanWithDetails) => {
       returnResolution === 'charge'
     );
   const enteredChargeAmount = Number(librarianCharge);
-  const maxFine = librarySettings?.max_fine ?? Infinity;
   const hasValidLibrarianAmount =
     librarianCharge.trim() !== '' &&
     Number.isFinite(enteredChargeAmount) &&
-    enteredChargeAmount > 0 &&
-    enteredChargeAmount <= maxFine;
+    enteredChargeAmount > 0;
   const requiresReplacementVerification =
     requiresResolution && returnResolution === 'replace';
   const enteredReplacementPrice = Number(replacementPriceInput);
@@ -530,19 +528,7 @@ const handleReturn = (loan: LoanWithDetails) => {
       requiresLibrarianAmount &&
       !hasValidLibrarianAmount
     ) {
-      if (
-        librarianCharge.trim() !== '' &&
-        Number.isFinite(enteredChargeAmount) &&
-        enteredChargeAmount > maxFine
-      ) {
-        setError(
-          `Fine amount exceeds the maximum allowed fine of ₹${maxFine.toFixed(
-            2
-          )}.`
-        );
-      } else {
-        setError('Please enter the amount decided by the librarian.');
-      }
+      setError('Please enter a valid amount decided by the librarian.');
       return;
     }
     if (requiresReplacementVerification) {
