@@ -24,7 +24,7 @@ import { formatRelativeTime } from '@/utils';
 import { canAccessView, getRoleLabel } from '@/lib/permissions';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
-import { calendarDaysBetween, utcCalendarDate } from '@/services/loans';
+import { calendarDaysBetween, getMyLoans, utcCalendarDate } from '@/services/loans';
 
 import {
   getBooks,
@@ -34,6 +34,7 @@ import {
   getMembers,
   getReports,
 } from '@/services';
+import { getLibrarySettings } from '@/services/settings';
 
 import type {
   BookWithDetails,
@@ -129,6 +130,20 @@ interface DashboardData {
 
   newReportsThisMonth: number;
   newManualsThisMonth: number;
+
+  myActiveLoansCount: number;
+  myReservationsCount: number;
+  myPendingReservationsCount: number;
+  myFinesCount: number;
+  myFineAmount: number;
+  facultyBorrowLimit: number;
+  staffAttention: {
+    type: string;
+    title: string;
+    detail: string;
+    tone: Tone;
+    target?: ViewId;
+  }[];
 }
 
 const emptyData: DashboardData = {
@@ -165,6 +180,14 @@ const emptyData: DashboardData = {
 
   newReportsThisMonth: 0,
   newManualsThisMonth: 0,
+
+  myActiveLoansCount: 0,
+  myReservationsCount: 0,
+  myPendingReservationsCount: 0,
+  myFinesCount: 0,
+  myFineAmount: 0,
+  facultyBorrowLimit: 10,
+  staffAttention: [],
 };
 
 function getGreeting() {
@@ -264,6 +287,18 @@ function activityTone(
 }
 
 async function loadDashboardData(): Promise<DashboardData> {
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData.user?.id;
+  let memberId: string | null = null;
+  if (userId) {
+    const { data: memberData } = await supabase
+      .from('members')
+      .select('id')
+      .eq('profile_id', userId)
+      .maybeSingle();
+    memberId = memberData?.id ?? null;
+  }
+
   const [
     books,
     labManuals,
@@ -271,9 +306,11 @@ async function loadDashboardData(): Promise<DashboardData> {
     members,
     activeLoans,
     loanHistory,
+    myLoans,
     reservationsResult,
     finesResult,
     auditResult,
+    settings,
   ] = await Promise.all([
     getBooks(),
     getLabManuals(),
@@ -281,6 +318,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     getMembers(),
     getActiveLoans(),
     getLoanHistory(),
+    memberId ? getMyLoans().catch(() => []) : Promise.resolve([]),
 
     supabase
       .from('reservations')
@@ -303,6 +341,8 @@ async function loadDashboardData(): Promise<DashboardData> {
         ascending: false,
       })
       .limit(15),
+
+    getLibrarySettings().catch(() => ({ faculty_borrow_limit: 10 })),
   ]);
 
   /*
@@ -325,6 +365,77 @@ async function loadDashboardData(): Promise<DashboardData> {
     auditResult.error
       ? []
       : ((auditResult.data ?? []) as unknown as DashboardAudit[]);
+
+  const myReservations = memberId
+    ? reservations.filter((r) => r.member_id === memberId)
+    : [];
+  const myActiveReservations = myReservations.filter((r) => {
+    const st = String(r.status ?? '').toLowerCase();
+    return !['cancelled', 'completed', 'fulfilled'].includes(st);
+  });
+  const myPendingReservations = myActiveReservations.filter(
+    (r) => String(r.status ?? '').toLowerCase() === 'pending'
+  );
+
+  const myFines = memberId ? fines.filter((f) => f.member_id === memberId) : [];
+  const myActiveFines = myFines.filter((f) => {
+    const st = String(f.status ?? '').toLowerCase();
+    return !['paid', 'settled', 'waived', 'cancelled'].includes(st);
+  });
+  const myFineAmount = myActiveFines.reduce((sum, f) => {
+    const raw =
+      f.amount ??
+      f.fine_amount ??
+      f.balance ??
+      f.outstanding_amount ??
+      f.total_amount ??
+      0;
+    const amt = Number(raw);
+    return Number.isFinite(amt) ? sum + amt : sum;
+  }, 0);
+
+  const staffOverdueLoans = myLoans.filter((loan) => {
+    if (loan.status === 'overdue') return true;
+    if (!loan.due_date) return false;
+    return loan.due_date.slice(0, 10) < today;
+  });
+
+  const staffAttention: DashboardData['attention'] = [];
+  if (staffOverdueLoans.length > 0) {
+    staffAttention.push({
+      type: 'Overdue',
+      title: `${staffOverdueLoans.length} overdue loan${staffOverdueLoans.length === 1 ? '' : 's'}`,
+      detail: 'Return overdue books to avoid accumulating further fines.',
+      tone: 'error',
+      target: 'my-loans',
+    });
+  }
+  if (myPendingReservations.length > 0) {
+    staffAttention.push({
+      type: 'Reservation',
+      title: `${myPendingReservations.length} pending reservation${myPendingReservations.length === 1 ? '' : 's'}`,
+      detail: 'Your book reservations are awaiting processing.',
+      tone: 'warning',
+      target: 'reservations',
+    });
+  }
+  if (myActiveFines.length > 0) {
+    staffAttention.push({
+      type: 'Fine',
+      title: `${myActiveFines.length} outstanding fine${myActiveFines.length === 1 ? '' : 's'}`,
+      detail: myFineAmount > 0 ? `${formatCurrency(myFineAmount)} outstanding.` : 'Review outstanding fines.',
+      tone: 'warning',
+      target: 'fines',
+    });
+  }
+  if (staffAttention.length === 0) {
+    staffAttention.push({
+      type: 'Healthy',
+      title: 'Nothing requires attention',
+      detail: 'Your library account is currently up to date.',
+      tone: 'success',
+    });
+  }
 
   const now = new Date();
 
@@ -981,6 +1092,14 @@ async function loadDashboardData(): Promise<DashboardData> {
     newReportsThisMonth,
 
     newManualsThisMonth,
+
+    myActiveLoansCount: myLoans.length,
+    myReservationsCount: myActiveReservations.length,
+    myPendingReservationsCount: myPendingReservations.length,
+    myFinesCount: myActiveFines.length,
+    myFineAmount,
+    facultyBorrowLimit: (settings as { faculty_borrow_limit?: number }).faculty_borrow_limit ?? 10,
+    staffAttention,
   };
 }
 
@@ -1292,6 +1411,220 @@ export function DashboardPage({
     ],
   ];
 
+  const isStaff = role === 'staff';
+
+  if (isStaff) {
+    const staffCards = [
+      {
+        label: 'Books',
+        value: data.books,
+        hint: `${data.totalCopies} physical copies`,
+        icon: BookOpen,
+        tone: 'primary' as Tone,
+        target: 'books' as ViewId,
+        enabled: canAccessView(role, 'books'),
+      },
+      {
+        label: 'Lab Manuals',
+        value: data.labManuals,
+        hint: `${data.newManualsThisMonth} added this month`,
+        icon: FlaskConical,
+        tone: 'primary' as Tone,
+        target: 'lab-manual' as ViewId,
+        enabled: canAccessView(role, 'lab-manual'),
+      },
+      {
+        label: 'Project Reports',
+        value: data.reports,
+        hint: `${data.newReportsThisMonth} added this month`,
+        icon: FileText,
+        tone: 'primary' as Tone,
+        target: 'reports' as ViewId,
+        enabled: canAccessView(role, 'reports'),
+      },
+      {
+        label: 'My Loans',
+        value: data.myActiveLoansCount,
+        hint: `${data.myActiveLoansCount} of ${data.facultyBorrowLimit} active loans`,
+        icon: ArrowRightLeft,
+        tone: 'accent' as Tone,
+        target: 'my-loans' as ViewId,
+        enabled: canAccessView(role, 'my-loans'),
+      },
+      {
+        label: 'Reservations',
+        value: data.myReservationsCount,
+        hint: `${data.myPendingReservationsCount} pending`,
+        icon: CalendarDays,
+        tone: 'primary' as Tone,
+        target: 'reservations' as ViewId,
+        enabled: canAccessView(role, 'reservations'),
+      },
+      {
+        label: 'Fines',
+        value: data.myFinesCount,
+        hint: data.myFineAmount > 0 ? `${formatCurrency(data.myFineAmount)} outstanding` : 'No outstanding amount',
+        icon: IndianRupee,
+        tone: 'warning' as Tone,
+        target: 'fines' as ViewId,
+        enabled: canAccessView(role, 'fines'),
+      },
+      {
+        label: 'Notifications',
+        value: '—',
+        hint: 'View system notifications',
+        icon: Bell,
+        tone: 'primary' as Tone,
+        target: 'notifications' as ViewId,
+        enabled: canAccessView(role, 'notifications'),
+      },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-3xl font-semibold text-primary-900">
+              {getGreeting()}, {greetingName}
+            </h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Department Library Management System · <span className="font-medium text-primary-700">{roleLabel}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {lastUpdated && (
+              <span className="hidden text-xs text-gray-400 sm:inline">
+                Updated {formatRelativeTime(lastUpdated.toISOString())}
+              </span>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            Dashboard data could not be loaded completely: {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {staffCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                disabled={!card.enabled}
+                onClick={() => card.enabled && onNavigate(card.target)}
+                className={`rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition ${
+                  card.enabled
+                    ? 'hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md'
+                    : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-500">{card.label}</p>
+                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                      {loading ? '—' : card.value}
+                    </p>
+                  </div>
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                </div>
+                <p className="mt-3 text-xs text-gray-400">{card.hint}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader
+              title="Attention Required"
+              subtitle="Your personal library items needing action"
+              action={<AlertTriangle className="h-5 w-5 text-amber-500" />}
+            />
+            <CardBody>
+              <div className="space-y-3">
+                {data.staffAttention.map((item, index) => (
+                  <button
+                    key={`${item.type}-${index}`}
+                    type="button"
+                    onClick={() => item.target && onNavigate(item.target)}
+                    disabled={!item.target}
+                    className={`w-full rounded-xl border p-4 text-left transition ${
+                      item.tone === 'success'
+                        ? 'border-emerald-100 bg-emerald-50'
+                        : item.tone === 'error'
+                          ? 'border-red-100 bg-red-50 hover:border-red-200'
+                          : 'border-amber-100 bg-amber-50 hover:border-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      {item.tone === 'success' ? (
+                        <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-primary-900">{item.title}</p>
+                        <p className="mt-1 text-xs text-gray-500">{item.detail}</p>
+                      </div>
+                      {item.target && <ChevronRight className="h-4 w-4 text-gray-400" />}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Quick Navigation"
+              subtitle="Jump to your modules"
+            />
+            <CardBody>
+              <div className="space-y-2">
+                {[
+                  { label: 'Books', count: data.books, target: 'books' as ViewId },
+                  { label: 'Project Reports', count: data.reports, target: 'reports' as ViewId },
+                  { label: 'Lab Manuals', count: data.labManuals, target: 'lab-manual' as ViewId },
+                  { label: 'My Loans', count: data.myActiveLoansCount, target: 'my-loans' as ViewId },
+                  { label: 'Reservations', count: data.myReservationsCount, target: 'reservations' as ViewId },
+                  { label: 'Fines', count: data.myFinesCount, target: 'fines' as ViewId },
+                  { label: 'Notifications', count: 0, target: 'notifications' as ViewId },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => onNavigate(item.target)}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50"
+                  >
+                    <span className="font-medium text-primary-800">{item.label}</span>
+                    <span className="flex items-center gap-2 text-xs text-gray-400">
+                      {typeof item.count === 'number' && item.count > 0 ? item.count : ''}
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* -------------------------------------------------- */}
@@ -1489,7 +1822,7 @@ export function DashboardPage({
           </>
         )}
 
-        {(role === 'staff' || role === 'faculty') && (
+        {((role as string) === 'staff' || role === 'faculty') && (
           <>
             <button
               type="button"
