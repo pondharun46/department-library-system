@@ -1,5 +1,10 @@
 import { supabase } from '../lib/supabase';
 import type { Report } from '../types';
+import {
+  buildCsv,
+  downloadTextFile,
+  parseCsvLines,
+} from '@/lib/csv';
 
 export const REPORT_FILES_BUCKET = 'report-files';
 export const REPORT_FILES_TABLE = 'report_files';
@@ -389,6 +394,188 @@ export async function deleteReportFile(
       `Storage deletion failed for "${metadata.file_path}". Its attachment record was restored; retry deletion after checking Storage. ${storageMessage}`,
     );
   }
+}
+
+export const REPORT_IMPORT_HEADERS = [
+  'report_id',
+  'register_number',
+  'student_name',
+  'project_title',
+  'supervisor',
+  'date',
+  'batch',
+  'type',
+  'status',
+] as const;
+
+export type ReportImportHeader = (typeof REPORT_IMPORT_HEADERS)[number];
+export type ReportImportRowInput = Partial<Record<ReportImportHeader, string>>;
+
+export interface ReportImportPreviewRow {
+  rowNumber: number;
+  report_code: string;
+  register_number: string;
+  student_name: string;
+  project_title: string;
+  supervisor_name: string;
+  report_date: string;
+  batch: string;
+  project_type: 'Internal' | 'External';
+  status: 'Planned' | 'In Progress' | 'Completed';
+  errors: string[];
+}
+
+export interface ReportImportRowResult {
+  rowNumber: number;
+  reportCode?: string;
+  error?: string;
+}
+
+export interface BulkReportImportResult {
+  totalRows: number;
+  createdCount: number;
+  failureCount: number;
+  results: ReportImportRowResult[];
+}
+
+export function validateReportImportRows(
+  rows: ReportImportRowInput[],
+): ReportImportPreviewRow[] {
+  return rows.map((row, index) => {
+    const errors: string[] = [];
+    const rowNumber = index + 2;
+
+    const report_code = row.report_id?.trim() ?? '';
+    const register_number = row.register_number?.trim() ?? '';
+    const student_name = row.student_name?.trim() ?? '';
+    const project_title = row.project_title?.trim() ?? '';
+    const supervisor_name = row.supervisor?.trim() ?? '';
+    const report_date = row.date?.trim() ?? '';
+    const batch = row.batch?.trim() ?? '';
+    const project_type_raw = row.type?.trim() ?? '';
+    const status_raw = row.status?.trim() ?? '';
+
+    if (!report_code) errors.push('Report ID is required.');
+    if (!register_number) errors.push('Register number is required.');
+    if (!student_name) errors.push('Student name is required.');
+    if (!project_title) errors.push('Project title is required.');
+    if (!supervisor_name) errors.push('Supervisor is required.');
+    if (!batch) errors.push('Batch is required.');
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(report_date)) {
+      errors.push('Date must be in YYYY-MM-DD format.');
+    }
+
+    let project_type: 'Internal' | 'External' = 'Internal';
+    if (project_type_raw === 'Internal' || project_type_raw === 'External') {
+      project_type = project_type_raw;
+    } else {
+      errors.push('Type must be "Internal" or "External".');
+    }
+
+    let status: 'Planned' | 'In Progress' | 'Completed' = 'Planned';
+    if (status_raw === 'Planned' || status_raw === 'In Progress' || status_raw === 'Completed') {
+      status = status_raw;
+    } else {
+      errors.push('Status must be "Planned", "In Progress", or "Completed".');
+    }
+
+    return {
+      rowNumber,
+      report_code,
+      register_number,
+      student_name,
+      project_title,
+      supervisor_name,
+      report_date,
+      batch,
+      project_type,
+      status,
+      errors,
+    };
+  });
+}
+
+export async function importReports(
+  rows: ReportImportRowInput[],
+): Promise<BulkReportImportResult> {
+  const previewRows = validateReportImportRows(rows);
+
+  const blockedRow = previewRows.find((row) => row.errors.length > 0);
+  if (blockedRow) {
+    throw new Error(`Row ${blockedRow.rowNumber} is invalid (${blockedRow.errors[0]}).`);
+  }
+
+  const results: ReportImportRowResult[] = [];
+  let createdCount = 0;
+
+  for (const preview of previewRows) {
+    try {
+      await createReport({
+        report_code: preview.report_code,
+        batch: preview.batch,
+        register_number: preview.register_number,
+        student_name: preview.student_name,
+        project_title: preview.project_title,
+        supervisor_name: preview.supervisor_name,
+        report_date: preview.report_date,
+        project_type: preview.project_type,
+        status: preview.status,
+        file_path: null,
+        file_name: null,
+        file_size: null,
+        file_type: null,
+      });
+      createdCount++;
+      results.push({ rowNumber: preview.rowNumber, reportCode: preview.report_code });
+    } catch {
+      results.push({ rowNumber: preview.rowNumber, error: 'Failed to create report.' });
+    }
+  }
+
+  return {
+    totalRows: rows.length,
+    createdCount,
+    failureCount: rows.length - createdCount,
+    results,
+  };
+}
+
+export function parseReportImportCsv(csvText: string): ReportImportRowInput[] {
+  const lines = parseCsvLines(csvText);
+  if (lines.length === 0) return [];
+
+  const headers = lines[0].map((h) => h.trim().toLowerCase());
+  const headerMap: Record<string, number> = {};
+  REPORT_IMPORT_HEADERS.forEach((h) => {
+    const index = headers.indexOf(h);
+    if (index !== -1) headerMap[h] = index;
+  });
+
+  return lines.slice(1).filter((cols) => cols.some((v) => v.trim() !== '')).map((cols) => {
+    const row: ReportImportRowInput = {};
+    REPORT_IMPORT_HEADERS.forEach((h) => {
+      if (headerMap[h] !== undefined) row[h] = cols[headerMap[h]]?.trim();
+    });
+    return row;
+  });
+}
+
+export function downloadReportImportTemplate(): void {
+  const exampleRow = {
+    report_id: 'CBR001',
+    register_number: '12345',
+    student_name: 'John Doe',
+    project_title: 'My Project',
+    supervisor: 'Dr. Smith',
+    date: '2026-01-01',
+    batch: '2022-2023',
+    type: 'Internal',
+    status: 'Planned',
+  };
+  const headers = [...REPORT_IMPORT_HEADERS];
+  const content = buildCsv(headers, [headers.map((h) => exampleRow[h as keyof typeof exampleRow])]);
+  downloadTextFile('report-import-template.csv', content);
 }
 
 /**

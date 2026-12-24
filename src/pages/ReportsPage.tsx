@@ -1,6 +1,8 @@
+import { BulkReportImporter } from '@/components/reports/BulkReportImportModal';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -14,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -92,6 +95,8 @@ export function ReportsPage() {
   const [saving, setSaving] = useState(false);
 
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
 
   const [showEditor, setShowEditor] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -104,6 +109,10 @@ export function ReportsPage() {
 
   const [form, setForm] = useState<ReportForm>(emptyForm);
 
+  // Derive unique types and statuses for filter dropdowns
+  const projectTypes = useMemo(() => Array.from(new Set(reports.map(r => r.project_type))), [reports]);
+  const statuses = useMemo(() => Array.from(new Set(reports.map(r => r.status))), [reports]);
+
   const [openingFileId, setOpeningFileId] =
     useState<string | null>(null);
 
@@ -112,6 +121,8 @@ export function ReportsPage() {
 
   const [deletingReportId, setDeletingReportId] =
     useState<string | null>(null);
+
+  const [showBulkImport, setShowBulkImport] = useState(false);
 
   const [replacingFileId, setReplacingFileId] =
     useState<string | null>(null);
@@ -176,18 +187,29 @@ export function ReportsPage() {
   const filteredReports = reports.filter((report) => {
     const query = search.trim().toLowerCase();
 
-    if (!query) {
-      return true;
-    }
-
-    return (
+    // Query filter
+    if (query && !(
       report.report_code.toLowerCase().includes(query) ||
       report.batch.toLowerCase().includes(query) ||
       report.register_number.toLowerCase().includes(query) ||
       report.student_name.toLowerCase().includes(query) ||
       report.project_title.toLowerCase().includes(query) ||
       report.supervisor_name.toLowerCase().includes(query)
-    );
+    )) {
+      return false;
+    }
+
+    // Type filter
+    if (typeFilter !== 'all' && report.project_type !== typeFilter) {
+      return false;
+    }
+
+    // Status filter
+    if (statusFilter !== 'all' && report.status !== statusFilter) {
+      return false;
+    }
+
+    return true;
   });
 
   /* ------------------------------------------------------------------------ */
@@ -214,7 +236,11 @@ export function ReportsPage() {
 
         if (!match) {
           return highest;
-        }
+  }
+
+/* -------------------------------------------------------------------------- */
+/* BULK REPORT IMPORTER                                                       */
+/* -------------------------------------------------------------------------- */
 
         const number = Number(match[1]);
 
@@ -692,12 +718,31 @@ export function ReportsPage() {
         </div>
 
         {canManage && (
-          <Button onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add report
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => setShowBulkImport(true)}>
+              <Upload className="mr-2 h-4 w-4" />
+              Import reports
+            </Button>
+            <Button onClick={openCreate}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add report
+            </Button>
+          </div>
         )}
       </div>
+
+      {/* BULK IMPORT MODAL */}
+      {showBulkImport && (
+        <BulkReportImporter
+          onClose={() => setShowBulkImport(false)}
+          onImported={async () => {
+            setShowBulkImport(false);
+            await loadReports();
+            setSuccessMessage('Reports imported successfully.');
+          }}
+        />
+      )}
+
 
       {/* SUCCESS MESSAGE */}
 
@@ -735,7 +780,7 @@ export function ReportsPage() {
 
       <Card>
         <CardBody>
-          <div className="flex gap-3">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]">
             <input
               value={search}
               onChange={(event) =>
@@ -745,10 +790,36 @@ export function ReportsPage() {
               className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-slate-500"
             />
 
+            <select
+              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500"
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              aria-label="Filter by project type"
+            >
+              <option value="all">All types</option>
+              {projectTypes.map(type => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+
+            <select
+              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              aria-label="Filter by status"
+            >
+              <option value="all">All statuses</option>
+              {statuses.map(status => (
+                <option key={status} value={status}>{status}</option>
+              ))}
+            </select>
+
             <Button
               variant="secondary"
               onClick={() => {
                 setSearch('');
+                setTypeFilter('all');
+                setStatusFilter('all');
                 void loadReports();
               }}
             >
@@ -1585,6 +1656,6 @@ export function ReportsPage() {
           </div>
         </div>
       )}
-    </div>
-  );
+      </div>
+    );
 }

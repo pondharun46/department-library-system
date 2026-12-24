@@ -54,7 +54,7 @@ import {
   canManageBooks,
 } from '@/lib/permissions';
 
-import {
+  import {
   BOOK_IMPORT_HEADERS,
   BOOK_TYPES,
   COPY_CONDITIONS,
@@ -67,12 +67,12 @@ import {
   createCategory,
   deleteBook,
   deleteBookCopy,
-  filterBooks,
   getAuthors,
   getBooks,
   getCategories,
   importBooks,
   MAX_BOOK_IMPORT_ROWS,
+  matchesAvailability,
   updateBook,
   updateBookCopy,
   validateBookImportRows,
@@ -83,9 +83,9 @@ import {
   type BulkBookImportResult,
 } from '@/services/books';
 
-import {
-  getPendingReservationBookIds,
-} from '@/services/reservations';
+// import {
+//   getPendingReservationBookIds,
+// } from '@/services/reservations';
 
 import { createAuditLog } from '@/services/auditLogs';
 
@@ -124,10 +124,9 @@ export function BooksPage() {
   const [allBooks, setAllBooks] = useState<BookWithDetails[]>([]);
   const [authors, setAuthors] = useState<Author[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [pendingReservationBookIds, setPendingReservationBookIds] =
-    useState<string[]>([]);
   const [filters, setFilters] =
     useState<BookListFilters>(initialFilters);
+
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -171,18 +170,15 @@ export function BooksPage() {
        bookRows,
       authorRows,
       categoryRows,
-      pendingReservationBookIds,
     ] = await Promise.all([
       getBooks(),
       getAuthors(),
       getCategories(),
-      getPendingReservationBookIds(),
     ]);
 
       setAllBooks(bookRows);
       setAuthors(authorRows);
       setCategories(categoryRows);
-      setPendingReservationBookIds(pendingReservationBookIds);                
       setSelectedBook((current) => {
         if (!current) {
           return null;
@@ -211,64 +207,74 @@ export function BooksPage() {
   /* ------------------------------------------------------------------------ */
   /* FILTERED BOOKS                                                           */
   /* ------------------------------------------------------------------------ */
-const books = useMemo(() => {
-  if (filters.status !== 'reserved') {
-    return filterBooks(allBooks, filters);
-  }
+  const books = useMemo(() => {
+    let filtered = allBooks;
 
-  const baseFilters = {
-    ...filters,
-    status: 'all' as const,
-  };
+    if (filters.categoryId) {
+      filtered = filtered.filter((book) => book.category_id === filters.categoryId);
+    }
 
-  return filterBooks(allBooks, baseFilters).filter(
-    (book) =>
-      pendingReservationBookIds.includes(book.id) ||
-      book.copies.some(
-        (copy) => copy.status === 'reserved',
-      ),
-  );
-}, [
-  allBooks,
-  filters,
-  pendingReservationBookIds,
-]);
+    if (filters.bookType !== 'all') {
+      filtered = filtered.filter((book) => book.book_type === filters.bookType);
+    }
 
+    if (filters.availability !== 'all') {
+      filtered = filtered.filter((book) => matchesAvailability(book, filters.availability));
+    }
 
-  const catalogRows = useMemo<
-    Array<{
-      book: BookWithDetails;
-      copy: BookCopy | null;
-    }>
-  >(() => {
-    return books.flatMap(
-      (
-        book: BookWithDetails,
-      ): Array<{
-        book: BookWithDetails;
-        copy: BookCopy | null;
-      }> => {
-        if (book.copies.length === 0) {
-          return [
-            {
-              book,
-              copy: null,
-            },
-          ];
+    // Filter by query (if applicable)
+    const query = filters.query.trim().toLowerCase();
+    if (query) {
+      filtered = filtered.filter((book) => {
+        const haystack = [
+          book.book_code,
+          book.id,
+          book.title,
+          book.subtitle,
+          book.isbn,
+          book.publisher,
+          book.edition,
+          book.language,
+          book.shelf_location,
+          book.category?.name,
+          ...book.authors.map((author) => author.name),
+        ].filter((val): val is string => typeof val === 'string' && val.trim().length > 0).join(' ').toLowerCase();
+        return haystack.includes(query);
+      });
+    }
+
+    return filtered;
+  }, [allBooks, filters]);
+
+  const catalogRows = useMemo(() => {
+    return books.flatMap((book): Array<{ book: BookWithDetails; copy: BookCopy | null }> => {
+      let copies = book.copies;
+      
+      // Filter copies if status is not 'all'
+      if (filters.status !== 'all') {
+        copies = copies.filter((copy) => copy.status === filters.status);
+      }
+
+      // Filter copies based on availability if it's not 'all'
+      if (filters.availability !== 'all') {
+        if (filters.availability === 'available') {
+          copies = copies.filter((copy) => copy.status === 'available');
+        } else if (filters.availability === 'issued') {
+          copies = copies.filter((copy) => copy.status === 'issued');
+        } else if (filters.availability === 'unavailable') {
+          copies = copies.filter((copy) => copy.status !== 'available');
         }
+      }
 
-        return book.copies.map(
-          (copy: BookCopy): {
-            book: BookWithDetails;
-            copy: BookCopy | null;
-          } => ({
-            book,
-            copy,
-          }),
-        );
-      },
-    );
-  }, [books]);
+      if (copies.length === 0 && filters.status === 'all' && filters.availability === 'all') {
+        return [{ book, copy: null }];
+      }
+
+      return copies.map((copy) => ({ book, copy }));
+    });
+  }, [books, filters.status, filters.availability]);
+
+  const copyRows = useMemo(() => catalogRows.filter((row) => row.copy !== null), [catalogRows]);
 
   /* ------------------------------------------------------------------------ */
   /* HELPERS                                                                  */
@@ -583,17 +589,11 @@ const books = useMemo(() => {
       title="Catalog"
       subtitle={`${books.length} ${
         books.length === 1 ? 'title' : 'titles'
-      } · ${books.reduce(
-        (total, book) => total + book.copies.length,
-        0,
-      )} physical ${
-        books.reduce(
-        (total, book) => total + book.copies.length,
-        0,
-      ) === 1
-        ? 'copy'
-        : 'copies'
-    }`}
+      } · ${copyRows.length} physical ${
+        copyRows.length === 1
+          ? 'copy'
+          : 'copies'
+      }`}
     action={
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
