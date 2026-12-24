@@ -327,7 +327,7 @@ function mapBookRow(
   };
 }
 
-function matchesAvailability(
+export function matchesAvailability(
   book: BookWithDetails,
   availability: BookAvailabilityFilter,
 ): boolean {
