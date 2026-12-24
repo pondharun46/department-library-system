@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   CreditCard,
 } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
+import { canManageFines } from '@/lib/permissions';
 
 /**
  * Converts an internal UUID into a shorter readable reference.
@@ -70,6 +72,8 @@ function bookLoanDisplay(fine: Fine): string {
 }
 
 export function FinesPage() {
+  const { profile } = useAuth();
+  const canManage = profile ? canManageFines(profile.role) : false;
   const [fines, setFines] = useState<Fine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -290,7 +294,7 @@ export function FinesPage() {
                               <CheckCircle2 className="h-4 w-4" />
                               Paid
                             </span>
-                          ) : (
+                          ) : canManage ? (
                             <button
                               type="button"
                               onClick={() => handleMarkAsPaid(fine)}
@@ -309,6 +313,8 @@ export function FinesPage() {
                                 </>
                               )}
                             </button>
+                          ) : (
+                            <span className="text-xs text-gray-400">Pending</span>
                           )}
                         </td>
                       </tr>

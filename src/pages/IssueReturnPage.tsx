@@ -34,6 +34,7 @@ import {
 import { getLibrarySettings } from '@/services/settings';
 import type { LibrarySettings } from '@/services/settings';
 import { getAllReservations } from '@/services/reservations';
+import { canManageCirculation } from '@/lib/permissions';
 import type {
   ProfileWithMember,
   BookWithDetails,
@@ -727,6 +728,19 @@ const handleReturn = (loan: LoanWithDetails) => {
       </div>
     );
   }
+
+  if (!currentUser || !canManageCirculation(currentUser.role)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <EmptyState
+          icon={AlertTriangle}
+          title="Access Denied"
+          description="You do not have permission to access the circulation module."
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
