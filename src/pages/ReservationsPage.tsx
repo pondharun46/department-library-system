@@ -45,8 +45,8 @@ const STATUS_LABEL: Record<ReservationStatus, string> = {
   expired: 'Expired',
 };
 
-function isStaffRole(role: string) {
-  return role === 'admin' || role === 'librarian' || role === 'staff';
+function isManagementRole(role: string) {
+  return role === 'admin' || role === 'librarian';
 }
 
 function isViewerRole(role: string) {
@@ -122,13 +122,15 @@ export function ReservationsPage() {
   const { profile } = useAuth();
   const role = profile?.role ?? 'student';
 
-  const isStaff = isStaffRole(role);
+  const isManagement = isManagementRole(role);
   const isViewer = isViewerRole(role); // hod: read-only full view
-  const isMember = !isStaff && !isViewer; // student/faculty
+  const isStaff = role === 'staff';
+  const isMember = role === 'student' || role === 'faculty';
+  const isSelfService = !isManagement && !isViewer; // student, faculty, staff
 
-  // Tab only shown to staff (staff sees queue; members see their reservations)
+  // Tab only shown to management (admin/librarian) or viewer (hod)
   const [activeTab, setActiveTab] = useState<'queue' | 'create'>(
-    isStaff || isViewer ? 'queue' : 'create'
+    isManagement || isViewer ? 'queue' : 'create'
   );
 
   const [loading, setLoading] = useState(true);
@@ -147,7 +149,7 @@ export function ReservationsPage() {
   const [memberSearch, setMemberSearch] = useState('');
   const [selectedMember, setSelectedMember] = useState<ProfileWithMember | null>(null);
 
-  // Queue filters (staff)
+  // Queue filters (management)
   const [filterStatus, setFilterStatus] = useState<ReservationStatus | 'all'>('pending');
   const [filterSearch, setFilterSearch] = useState('');
 
@@ -157,16 +159,16 @@ export function ReservationsPage() {
     setLoading(true);
     setError('');
     try {
-      if (isMember) {
+      if (isSelfService) {
         const [myRes, booksData] = await Promise.all([getMyReservations(), getBooks()]);
         setReservations(myRes);
         setBooks(booksData);
       } else {
-        // staff, librarian, admin, hod
+        // admin, librarian, hod
         const [allRes, booksData, membersData] = await Promise.all([
           getAllReservations(['pending', 'fulfilled', 'cancelled', 'expired']),
           getBooks(),
-          isStaff ? getMembers() : Promise.resolve([]),
+          isManagement ? getMembers() : Promise.resolve([]),
         ]);
         setReservations(allRes);
         setBooks(booksData);
@@ -244,8 +246,8 @@ export function ReservationsPage() {
     setSuccess('');
 
     try {
-      // For staff: selectedMember is optional — they must choose one
-      if (isStaff && !selectedMember?.member) {
+      // For management: selectedMember is optional — they must choose one
+      if (isManagement && !selectedMember?.member) {
         setError('Select a member to reserve for.');
         setProcessing(false);
         return;
@@ -253,11 +255,11 @@ export function ReservationsPage() {
 
       await createReservation(
         selectedBook.id,
-        isStaff ? selectedMember?.member?.id : undefined
+        isManagement ? selectedMember?.member?.id : undefined
       );
 
       setSuccess(
-        isStaff
+        isManagement
           ? `Reservation created for ${selectedMember?.full_name} — ${selectedBook.title}.`
           : `You have reserved "${selectedBook.title}". We'll notify you when a copy is available.`
       );

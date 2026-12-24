@@ -33,8 +33,6 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/useAuth';
 import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 
-import { canManageReports } from '@/lib/permissions';
-
 import {
   createReport,
   deleteReport,
@@ -145,7 +143,7 @@ export function ReportsPage() {
   );
 
   const canManage = profile
-    ? canManageReports(profile.role)
+    ? (profile.role === 'admin' || profile.role === 'librarian')
     : false;
 
   /* ------------------------------------------------------------------------ */

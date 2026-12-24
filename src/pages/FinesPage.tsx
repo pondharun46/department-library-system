@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { canManageFines } from '@/lib/permissions';
+import { supabase } from '@/lib/supabase';
 
 /**
  * Converts an internal UUID into a shorter readable reference.
@@ -85,7 +86,21 @@ export function FinesPage() {
       setError(null);
 
       const data = await getFines();
-      setFines(data);
+      if (canManage) {
+        setFines(data);
+      } else {
+        const userId = profile?.id;
+        let memberId: string | null = null;
+        if (userId) {
+          const { data: memberData } = await supabase
+            .from('members')
+            .select('id')
+            .eq('profile_id', userId)
+            .maybeSingle();
+          memberId = memberData?.id ?? null;
+        }
+        setFines(memberId ? data.filter((f) => f.member_id === memberId) : []);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -143,6 +158,7 @@ export function FinesPage() {
 
   useEffect(() => {
     loadFines();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

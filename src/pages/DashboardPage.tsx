@@ -290,7 +290,15 @@ async function loadDashboardData(): Promise<DashboardData> {
   const { data: userData } = await supabase.auth.getUser();
   const userId = userData.user?.id;
   let memberId: string | null = null;
+  let role: string | null = null;
   if (userId) {
+    const { data: profileData } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', userId)
+      .maybeSingle();
+    role = profileData?.role ?? null;
+
     const { data: memberData } = await supabase
       .from('members')
       .select('id')
@@ -298,6 +306,8 @@ async function loadDashboardData(): Promise<DashboardData> {
       .maybeSingle();
     memberId = memberData?.id ?? null;
   }
+
+  const isStaff = role === 'staff';
 
   const [
     books,
@@ -315,32 +325,50 @@ async function loadDashboardData(): Promise<DashboardData> {
     getBooks(),
     getLabManuals(),
     getReports(),
-    getMembers(),
-    getActiveLoans(),
-    getLoanHistory(),
+    isStaff ? Promise.resolve([]) : getMembers(),
+    isStaff ? Promise.resolve([]) : getActiveLoans(),
+    isStaff ? Promise.resolve([]) : getLoanHistory(),
     memberId ? getMyLoans().catch(() => []) : Promise.resolve([]),
 
-    supabase
-      .from('reservations')
-      .select('*')
-      .order('created_at', {
-        ascending: false,
-      }),
+    isStaff
+      ? (memberId
+          ? supabase
+              .from('reservations')
+              .select('*')
+              .eq('member_id', memberId)
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }))
+      : supabase
+          .from('reservations')
+          .select('*')
+          .order('created_at', {
+            ascending: false,
+          }),
 
-    supabase
-      .from('fines')
-      .select('*')
-      .order('created_at', {
-        ascending: false,
-      }),
+    isStaff
+      ? (memberId
+          ? supabase
+              .from('fines')
+              .select('*')
+              .eq('member_id', memberId)
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }))
+      : supabase
+          .from('fines')
+          .select('*')
+          .order('created_at', {
+            ascending: false,
+          }),
 
-    supabase
-      .from('audit_logs')
-      .select('*')
-      .order('created_at', {
-        ascending: false,
-      })
-      .limit(15),
+    isStaff
+      ? Promise.resolve({ data: [], error: null })
+      : supabase
+          .from('audit_logs')
+          .select('*')
+          .order('created_at', {
+            ascending: false,
+          })
+          .limit(15),
 
     getLibrarySettings().catch(() => ({ faculty_borrow_limit: 10 })),
   ]);
