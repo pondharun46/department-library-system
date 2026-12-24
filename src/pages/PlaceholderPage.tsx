@@ -4,6 +4,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { navItemMap } from '@/lib/navigation';
+import { useAuth } from '@/hooks/useAuth';
 import {
   getLibrarySettings,
   updateLibrarySettings,
@@ -70,6 +71,9 @@ export function LibrarySettingsPage({
   title: string;
   description?: string;
 }) {
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
+
   const [settings, setSettings] =
     useState<LibrarySettings | null>(null);
 
@@ -154,14 +158,41 @@ export function LibrarySettingsPage({
 
   const updateNumber = (
     key: keyof LibrarySettingsUpdate,
-    value: string
+    value: string,
+    integer = false
   ) => {
     const numberValue = Number(value);
 
     if (!Number.isFinite(numberValue)) return;
+    if (integer && !Number.isInteger(numberValue)) return;
 
     void handleSettingChange(key, numberValue);
   };
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h2 className="font-serif text-2xl font-semibold text-primary-900">
+            {title}
+          </h2>
+
+          <p className="mt-1 text-sm text-gray-500">
+            {description ??
+              'Configure library policies and system preferences.'}
+          </p>
+        </div>
+
+        <Card>
+          <CardBody>
+            <div className="py-10 text-center text-sm text-error-600">
+              Access restricted to administrators.
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -238,17 +269,6 @@ export function LibrarySettingsPage({
         </div>
       )}
 
-      <div className="rounded-lg border border-warning-100 bg-warning-50 px-4 py-3 text-sm text-warning-700">
-        <p className="font-medium">
-          Library settings are managed in Supabase.
-        </p>
-        <p className="mt-1 text-xs text-warning-600">
-          This UI preview is coming soon. Change borrowing limits, fines,
-          reminders, and reservation rules directly in the Supabase dashboard
-          until the settings editor is fully available.
-        </p>
-      </div>
-
       <Card>
         <CardHeader
           title="Library policy settings"
@@ -259,14 +279,27 @@ export function LibrarySettingsPage({
           <div className="divide-y divide-gray-100">
 
             <SettingNumberRow
+              label="Loan duration (days)"
+              description="Standard duration for book loans in days."
+              value={settings.loan_duration_days}
+              saving={savingKeys.has('loan_duration_days')}
+              onChange={(value) =>
+                updateNumber('loan_duration_days', value, true)
+              }
+              min={1}
+              integer={true}
+            />
+
+            <SettingNumberRow
               label="Maximum renewals"
               description="Maximum number of times a loan can be renewed."
               value={settings.max_renewals}
               saving={savingKeys.has('max_renewals')}
               onChange={(value) =>
-                updateNumber('max_renewals', value)
+                updateNumber('max_renewals', value, true)
               }
               min={0}
+              integer={true}
             />
 
             <SettingNumberRow
@@ -275,9 +308,10 @@ export function LibrarySettingsPage({
               value={settings.student_borrow_limit}
               saving={savingKeys.has('student_borrow_limit')}
               onChange={(value) =>
-                updateNumber('student_borrow_limit', value)
+                updateNumber('student_borrow_limit', value, true)
               }
-              min={0}
+              min={1}
+              integer={true}
             />
 
             <SettingNumberRow
@@ -286,9 +320,10 @@ export function LibrarySettingsPage({
               value={settings.faculty_borrow_limit}
               saving={savingKeys.has('faculty_borrow_limit')}
               onChange={(value) =>
-                updateNumber('faculty_borrow_limit', value)
+                updateNumber('faculty_borrow_limit', value, true)
               }
-              min={0}
+              min={1}
+              integer={true}
             />
 
             <SettingNumberRow
@@ -297,10 +332,11 @@ export function LibrarySettingsPage({
               value={settings.fine_per_day}
               saving={savingKeys.has('fine_per_day')}
               onChange={(value) =>
-                updateNumber('fine_per_day', value)
+                updateNumber('fine_per_day', value, false)
               }
               min={0}
               prefix="₹"
+              integer={false}
             />
 
             <SettingNumberRow
@@ -309,10 +345,11 @@ export function LibrarySettingsPage({
               value={settings.max_fine}
               saving={savingKeys.has('max_fine')}
               onChange={(value) =>
-                updateNumber('max_fine', value)
+                updateNumber('max_fine', value, false)
               }
               min={0}
               prefix="₹"
+              integer={false}
             />
 
             <SettingNumberRow
@@ -323,10 +360,12 @@ export function LibrarySettingsPage({
               onChange={(value) =>
                 updateNumber(
                   'reminder_days_before_due',
-                  value
+                  value,
+                  true
                 )
               }
               min={0}
+              integer={true}
             />
 
             <SettingNumberRow
@@ -339,10 +378,12 @@ export function LibrarySettingsPage({
               onChange={(value) =>
                 updateNumber(
                   'reservation_expiry_days',
-                  value
+                  value,
+                  true
                 )
               }
               min={1}
+              integer={true}
             />
 
             <div className="flex items-center justify-between gap-6 py-5">
@@ -401,6 +442,7 @@ function SettingNumberRow({
   onChange,
   min,
   prefix,
+  integer = false,
 }: {
   label: string;
   description: string;
@@ -409,6 +451,7 @@ function SettingNumberRow({
   onChange: (value: string) => void;
   min: number;
   prefix?: string;
+  integer?: boolean;
 }) {
   const inputId = useId();
   const descriptionId = `${inputId}-description`;
@@ -442,6 +485,11 @@ function SettingNumberRow({
       setValidationError(
         `Enter a value greater than or equal to ${min}.`,
       );
+      return;
+    }
+
+    if (integer && !Number.isInteger(numberValue)) {
+      setValidationError('Enter a whole number.');
       return;
     }
 
