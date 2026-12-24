@@ -1036,16 +1036,20 @@ function sanitizeCopyInput(
     );
   }
 
-  const replacementPrice =
-    Number(input.replacement_price);
+  const rawPrice = input.replacement_price;
+  let replacementPrice = 0;
 
-  if (
-    !Number.isFinite(replacementPrice) ||
-    replacementPrice < 0
-  ) {
-    throw new CatalogError(
-      'Replacement price must be zero or greater.',
-    );
+  if (rawPrice != null && String(rawPrice).trim() !== '') {
+    replacementPrice = Number(rawPrice);
+
+    if (
+      !Number.isFinite(replacementPrice) ||
+      replacementPrice < 0
+    ) {
+      throw new CatalogError(
+        'Replacement price must be zero or greater.',
+      );
+    }
   }
 
   return {

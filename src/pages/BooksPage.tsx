@@ -2105,7 +2105,7 @@ function CopyEditor({
       acquired_date:
         copy?.acquired_date ?? '',
       replacement_price:
-        copy?.replacement_price ?? 0,
+        copy?.replacement_price != null ? String(copy.replacement_price) : '',
     });
 
   const setField = <
@@ -2132,6 +2132,17 @@ function CopyEditor({
       return;
     }
 
+    const priceStr = fields.replacement_price.trim();
+    if (priceStr !== '') {
+      const price = Number(priceStr);
+      if (!Number.isFinite(price) || price < 0) {
+        setFormError(
+          'Replacement price must be zero or greater.',
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     setFormError('');
 
@@ -2144,6 +2155,8 @@ function CopyEditor({
           fields.barcode.trim(),
         location:
           fields.location.trim(),
+        replacement_price:
+          priceStr === '' ? 0 : Number(priceStr),
       });
     } catch (cause) {
       setFormError(
@@ -2288,18 +2301,17 @@ function CopyEditor({
             </select>
           </Field>
 
-          <Field label="Replacement price" required>
+          <Field label="Replacement price">
             <input
               className="input"
               type="number"
               min="0"
               step="0.01"
-              required
               value={fields.replacement_price}
               onChange={(event) =>
                 setField(
                   'replacement_price',
-                  Number(event.target.value),
+                  event.target.value,
                 )
               }
             />
@@ -2454,12 +2466,14 @@ function BatchCopyEditor({
     
     // Validate replacement price
     const invalidPrice = copies.some(copy => {
-        const price = parseFloat(copy.replacement_price);
-        return isNaN(price) || price < 0;
+        const priceStr = copy.replacement_price.trim();
+        if (priceStr === '') return false;
+        const price = Number(priceStr);
+        return !Number.isFinite(price) || price < 0;
     });
 
     if (invalidPrice) {
-        setFormError('Replacement price must be a valid non-negative number.');
+        setFormError('Replacement price must be zero or greater.');
         return;
     }
 
@@ -2467,10 +2481,13 @@ function BatchCopyEditor({
     setFormError('');
 
     try {
-      const inputs: BookCopyWriteInput[] = copies.map(copy => ({
-          ...copy,
-          replacement_price: parseFloat(copy.replacement_price)
-      }));
+      const inputs: BookCopyWriteInput[] = copies.map(copy => {
+          const priceStr = copy.replacement_price.trim();
+          return {
+              ...copy,
+              replacement_price: priceStr === '' ? 0 : Number(priceStr)
+          };
+      });
       await onSave(inputs);
     } catch (cause) {
       setFormError(
@@ -2618,13 +2635,12 @@ function BatchCopyEditor({
                 </select>
               </Field>
 
-              <Field label="Replacement price" required>
+              <Field label="Replacement price">
                 <input
                   className="input"
                   type="number"
                   min="0"
                   step="0.01"
-                  required
                   value={copy.replacement_price}
                   onChange={(event) =>
                     updateCopy(
