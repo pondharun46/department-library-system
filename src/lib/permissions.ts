@@ -76,8 +76,14 @@ const rolePermissions: Record<RoleId, ViewId[]> = {
 
   hod: [
     'dashboard',
+    'books',
     'reports',
     'lab-manual',
+    'reservations',
+    'fines',
+    'my-loans',
+    'notifications',
+    'members',
   ],
 
   librarian: [
