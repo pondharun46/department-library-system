@@ -2385,8 +2385,10 @@ function BatchCopyEditor({
     inputs: BookCopyWriteInput[],
   ) => Promise<void>;
 }) {
+  type CopyForm = Omit<BookCopyWriteInput, 'replacement_price'> & { replacement_price: string };
+
   const emptyCopy =
-    (): BookCopyWriteInput => ({
+    (): CopyForm => ({
       accession_number: '',
       barcode: '',
       status: 'available',
@@ -2397,11 +2399,11 @@ function BatchCopyEditor({
         new Date()
           .toISOString()
           .slice(0, 10),
-      replacement_price: 0,
+      replacement_price: '',
     });
 
   const [copies, setCopies] =
-    useState<BookCopyWriteInput[]>([
+    useState<CopyForm[]>([
       emptyCopy(),
     ]);
 
@@ -2413,11 +2415,11 @@ function BatchCopyEditor({
 
 
   const updateCopy = <
-    K extends keyof BookCopyWriteInput
+    K extends keyof CopyForm
   >(
     index: number,
     field: K,
-    value: BookCopyWriteInput[K],
+    value: CopyForm[K],
   ) => {
     setCopies((current) =>
       current.map(
@@ -2449,12 +2451,27 @@ function BatchCopyEditor({
       );
       return;
     }
+    
+    // Validate replacement price
+    const invalidPrice = copies.some(copy => {
+        const price = parseFloat(copy.replacement_price);
+        return isNaN(price) || price < 0;
+    });
+
+    if (invalidPrice) {
+        setFormError('Replacement price must be a valid non-negative number.');
+        return;
+    }
 
     setSaving(true);
     setFormError('');
 
     try {
-      await onSave(copies);
+      const inputs: BookCopyWriteInput[] = copies.map(copy => ({
+          ...copy,
+          replacement_price: parseFloat(copy.replacement_price)
+      }));
+      await onSave(inputs);
     } catch (cause) {
       setFormError(
         cause instanceof Error
@@ -2613,7 +2630,7 @@ function BatchCopyEditor({
                     updateCopy(
                       index,
                       'replacement_price',
-                      Number(event.target.value),
+                      event.target.value,
                     )
                   }
                 />
