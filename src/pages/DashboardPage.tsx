@@ -310,6 +310,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   const isStaff = role === 'staff';
   const isHod = role === 'hod';
+  const isFaculty = role === 'faculty';
 
   const [
     books,
@@ -857,7 +858,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   const attention: DashboardData['attention'] =
     [];
 
-  if (overdueLoans.length > 0 && !isHod) {
+  if (overdueLoans.length > 0 && !isHod && !isFaculty) {
     attention.push({
       type: 'Overdue',
       title: `${
@@ -877,7 +878,8 @@ async function loadDashboardData(): Promise<DashboardData> {
   if (
     pendingReservations.length >
     0 &&
-    !isHod
+    !isHod &&
+    !isFaculty
   ) {
     attention.push({
       type: 'Reservation',
@@ -896,7 +898,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     });
   }
 
-  if (!isHod && activeFines.length > 0) {
+  if (!isHod && !isFaculty && activeFines.length > 0) {
     attention.push({
       type: 'Fine',
       title: `${
@@ -919,6 +921,7 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   if (
     !isHod &&
+    !isFaculty &&
     available === 0 &&
     copies.length > 0
   ) {
@@ -1210,6 +1213,8 @@ export function DashboardPage({
   const role =
     profile.role;
 
+  const isFaculty = role === 'faculty';
+
   const roleLabel =
     getRoleLabel(role);
 
@@ -1413,7 +1418,7 @@ export function DashboardPage({
     target: ViewId;
     enabled: boolean;
   }> =
-    role === 'hod'
+    role === 'hod' || role === 'faculty'
       ? allowedViews
           .filter((view) => view !== 'dashboard')
           .map((view) => {
@@ -2008,7 +2013,7 @@ export function DashboardPage({
           </>
         )}
 
-        {((role as string) === 'staff' || role === 'faculty') && (
+        {(role as string) === 'staff' && (
           <>
             <button
               type="button"
@@ -2080,6 +2085,173 @@ export function DashboardPage({
             </button>
           </>
         )}
+
+        {role === 'faculty' && (
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate('books')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Book Titles
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.books}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Total titles in catalog
+              </p>
+            </button>
+
+            {canReports && (
+              <button
+                type="button"
+                onClick={() => onNavigate('reports')}
+                className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-500">
+                      Project Reports
+                    </p>
+                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                      {loading ? '—' : data.reports}
+                    </p>
+                  </div>
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                    <FileText className="h-5 w-5" />
+                  </div>
+                </div>
+                <p className="mt-3 text-xs text-gray-500">
+                  {data.newReportsThisMonth} added this month
+                </p>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onNavigate('lab-manual')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Lab Manuals
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.labManuals}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <FlaskConical className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.newManualsThisMonth} added this month
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('reservations')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    My Reservations
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : data.myReservationsCount}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <CalendarDays className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.myPendingReservationsCount} pending
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('fines')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-warning-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    My Fines
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-warning-700">
+                    {loading ? '—' : data.myFinesCount}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-warning-50 text-warning-700">
+                  <IndianRupee className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                {data.myFineAmount > 0 ? `${formatCurrency(data.myFineAmount)} outstanding` : 'No outstanding amount'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('my-loans')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-accent-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    My Loans
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-accent-700">
+                    {loading ? '—' : data.myActiveLoansCount}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent-50 text-accent-700">
+                  <ArrowRightLeft className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Your active loans
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('notifications')}
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">
+                    Notifications
+                  </p>
+                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    {loading ? '—' : 0}
+                  </p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <Bell className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-gray-500">
+                Your unread notifications
+              </p>
+            </button>
+          </>
+        )}
       </div>
 
       {/* -------------------------------------------------- */}
@@ -2087,111 +2259,113 @@ export function DashboardPage({
       {/* -------------------------------------------------- */}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader
-            title="Issue / Return Activity"
-            subtitle="Real circulation activity over the last 6 months"
-            action={
-              <div className="flex items-center gap-4 text-xs text-gray-500">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-primary-600" />
-                  Issued
-                </span>
+        {!isFaculty && (
+          <Card className="xl:col-span-2">
+            <CardHeader
+              title="Issue / Return Activity"
+              subtitle="Real circulation activity over the last 6 months"
+              action={
+                <div className="flex items-center gap-4 text-xs text-gray-500">
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-primary-600" />
+                    Issued
+                  </span>
 
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-300" />
-                  Returned
-                </span>
-              </div>
-            }
-          />
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-accent-300" />
+                    Returned
+                  </span>
+                </div>
+              }
+            />
 
-          <CardBody>
-            <div className="flex h-64 items-end gap-3 sm:gap-5">
-              {labels.map(
-                (
-                  label,
-                  index,
-                ) => {
-                  const issued =
-                    data
-                      .issuedLastSixMonths[
-                      index
-                    ] ?? 0;
+            <CardBody>
+              <div className="flex h-64 items-end gap-3 sm:gap-5">
+                {labels.map(
+                  (
+                    label,
+                    index,
+                  ) => {
+                    const issued =
+                      data
+                        .issuedLastSixMonths[
+                        index
+                        ] ?? 0;
 
-                  const returned =
-                    data
-                      .returnedLastSixMonths[
-                      index
-                    ] ?? 0;
+                    const returned =
+                      data
+                        .returnedLastSixMonths[
+                        index
+                        ] ?? 0;
 
-                  return (
-                    <div
-                      key={label}
-                      className="flex h-full flex-1 flex-col items-center justify-end gap-2"
-                    >
-                      <div className="flex w-full flex-1 items-end justify-center gap-1">
-                        <div className="relative flex h-full w-1/2 max-w-8 items-end">
-                          <div
-                            className="w-full rounded-t bg-primary-600 transition-all"
-                            style={{
-                              height: `${
-                                (issued /
-                                  chartMax) *
-                                100
-                              }%`,
-                              minHeight:
-                                issued
-                                  ? 4
-                                  : 0,
-                            }}
-                            title={`Issued: ${issued}`}
-                          />
+                    return (
+                      <div
+                        key={label}
+                        className="flex h-full flex-1 flex-col items-center justify-end gap-2"
+                      >
+                        <div className="flex w-full flex-1 items-end justify-center gap-1">
+                          <div className="relative flex h-full w-1/2 max-w-8 items-end">
+                            <div
+                              className="w-full rounded-t bg-primary-600 transition-all"
+                              style={{
+                                height: `${
+                                  (issued /
+                                    chartMax) *
+                                  100
+                                }%`,
+                                minHeight:
+                                  issued
+                                    ? 4
+                                    : 0,
+                              }}
+                              title={`Issued: ${issued}`}
+                            />
 
-                          {issued >
-                            0 && (
-                            <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
-                              {issued}
-                            </span>
-                          )}
+                            {issued >
+                              0 && (
+                              <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
+                                {issued}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="relative flex h-full w-1/2 max-w-8 items-end">
+                            <div
+                              className="w-full rounded-t bg-accent-300 transition-all"
+                              style={{
+                                height: `${
+                                  (returned /
+                                    chartMax) *
+                                  100
+                                }%`,
+                                minHeight:
+                                  returned
+                                    ? 4
+                                    : 0,
+                              }}
+                              title={`Returned: ${returned}`}
+                            />
+
+                            {returned >
+                              0 && (
+                              <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
+                                {returned}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="relative flex h-full w-1/2 max-w-8 items-end">
-                          <div
-                            className="w-full rounded-t bg-accent-300 transition-all"
-                            style={{
-                              height: `${
-                                (returned /
-                                  chartMax) *
-                                100
-                              }%`,
-                              minHeight:
-                                returned
-                                  ? 4
-                                  : 0,
-                            }}
-                            title={`Returned: ${returned}`}
-                          />
-
-                          {returned >
-                            0 && (
-                            <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
-                              {returned}
-                            </span>
-                          )}
-                        </div>
+                        <span className="text-xs text-gray-400">
+                          {label}
+                        </span>
                       </div>
-
-                      <span className="text-xs text-gray-400">
-                        {label}
-                      </span>
-                    </div>
-                  );
-                },
-              )}
-            </div>
-          </CardBody>
-        </Card>
+                    );
+                  },
+                )}
+              </div>
+            </CardBody>
+          </Card>
+        )}
 
         <Card>
           <CardHeader
