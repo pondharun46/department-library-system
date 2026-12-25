@@ -54,31 +54,38 @@ function unwrapOne<T>(
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
+function computeQueuePositions(allPending: Reservation[]): Map<string, number> {
+  const positions = new Map<string, number>();
+  const byBook = new Map<string, Reservation[]>();
+  for (const r of allPending) {
+    if (r.status !== 'pending') continue;
+    const bucket = byBook.get(r.book_id);
+    if (bucket) bucket.push(r);
+    else byBook.set(r.book_id, [r]);
+  }
+  for (const list of byBook.values()) {
+    list.sort(
+      (a, b) =>
+        new Date(a.reserved_at).getTime() -
+          new Date(b.reserved_at).getTime() ||
+        new Date(a.created_at).getTime() -
+          new Date(b.created_at).getTime() ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    list.forEach((r, index) => positions.set(r.id, index + 1));
+  }
+  return positions;
+}
+
 function mapRow(
   row: ReservationQueryRow,
-  allPending: Reservation[],
+  positions: Map<string, number>,
 ): ReservationWithDetails {
   const member = unwrapOne(row.member);
   const book = unwrapOne(row.book);
 
-  const bookPending = allPending
-    .filter(
-      (r) =>
-        r.book_id === row.book_id &&
-        r.status === 'pending',
-    )
-    .sort(
-      (a, b) =>
-        new Date(a.reserved_at).getTime() -
-        new Date(b.reserved_at).getTime(),
-    );
-
   const queue_position =
-    row.status === 'pending'
-      ? bookPending.findIndex(
-          (r) => r.id === row.id,
-        ) + 1
-      : 0;
+    row.status === 'pending' ? (positions.get(row.id) ?? 0) : 0;
 
   return {
     id: row.id,
@@ -138,41 +145,47 @@ export async function getAllReservations(
     updated_at: r.updated_at,
   }));
 
-  return rows.map((row) =>
-    mapRow(row, plain),
-  );
+  const positions = computeQueuePositions(plain);
+  return rows.map((row) => mapRow(row, positions));
 }
 
 export async function getMyReservations(): Promise<
   ReservationWithDetails[]
 > {
-  const { data, error } = await supabase
-    .from('reservations')
-    .select(RESERVATION_SELECT)
-    .order('reserved_at', { ascending: false });
+  const [{ data: rowsData, error }, { data: positionData }] =
+    await Promise.all([
+      supabase
+        .from('reservations')
+        .select(RESERVATION_SELECT)
+        .order('reserved_at', { ascending: false }),
+      supabase.rpc('get_my_reservation_queue_positions'),
+    ]);
 
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as unknown as ReservationQueryRow[];
+  const rows = (rowsData ?? []) as unknown as ReservationQueryRow[];
 
-  const plain: Reservation[] = rows.map((r) => ({
-    id: r.id,
-    member_id: r.member_id,
-    book_id: r.book_id,
-    reserved_at: r.reserved_at,
-    expires_at: r.expires_at,
-    status: r.status,
-    notified_at: r.notified_at ?? null,
-    fulfilled_at: r.fulfilled_at ?? null,
-    fulfilled_loan_id: r.fulfilled_loan_id ?? null,
-    held_copy_id: r.held_copy_id ?? null,
-    created_at: r.created_at,
-    updated_at: r.updated_at,
-  }));
-
-  return rows.map((row) =>
-    mapRow(row, plain),
+  // Queue positions come from a read-only RPC computed over ALL pending
+  // reservations per book (the global queue). Only the caller's own rows are
+  // returned by the RPC, so no other member's data is leaked. Key positions by
+  // reservation id by matching each of the caller's rows on book_id; a member
+  // holds at most one pending reservation per book.
+  const positionByBook = new Map<string, number>(
+    (Array.isArray(positionData) ? positionData : []).map((p) => [
+      p.book_id,
+      p.queue_position,
+    ]),
   );
+
+  const positions = new Map<string, number>();
+  for (const row of rows) {
+    if (row.status === 'pending') {
+      const position = positionByBook.get(row.book_id);
+      if (position != null) positions.set(row.id, position);
+    }
+  }
+
+  return rows.map((row) => mapRow(row, positions));
 }
 
 export async function createReservation(
