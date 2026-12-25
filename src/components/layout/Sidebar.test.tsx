@@ -48,9 +48,36 @@ describe('Sidebar role filtering', () => {
     }
   });
 
-  it('limits hod to dashboard, reports, and lab manual', () => {
+  it('limits hod to expected nav items', () => {
     renderSidebar('hod');
-    expect(visibleLabels()).toEqual(['Dashboard', 'Reports', 'Lab Manual']);
+    expect(visibleLabels()).toEqual([
+      'Dashboard',
+      'Books',
+      'Reports',
+      'Lab Manual',
+      'Members',
+      'Reservations',
+      'Fines',
+      'My Loans',
+      'Notifications',
+    ]);
+  });
+
+  it('limits librarian to expected nav items including My Loans', () => {
+    renderSidebar('librarian');
+    expect(visibleLabels()).toEqual([
+      'Dashboard',
+      'Books',
+      'Reports',
+      'Lab Manual',
+      'Members',
+      'Issue & Return',
+      'Reservations',
+      'Fines',
+      'Overdue Books',
+      'My Loans',
+      'Notifications',
+    ]);
   });
 
   it('limits students to self-service views', () => {

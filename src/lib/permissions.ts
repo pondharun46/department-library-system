@@ -96,6 +96,7 @@ const rolePermissions: Record<RoleId, ViewId[]> = {
     'reservations',
     'fines',
     'overdue-books',
+    'my-loans',
     'notifications',
   ],
 
