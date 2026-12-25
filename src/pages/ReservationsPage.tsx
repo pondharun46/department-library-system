@@ -50,7 +50,7 @@ function isManagementRole(role: string) {
 }
 
 function isViewerRole(role: string) {
-  return role === 'hod';
+  return false;
 }
 
 function formatReservationDate(value: string | null): string {
@@ -126,7 +126,7 @@ export function ReservationsPage() {
   const isViewer = isViewerRole(role); // hod: read-only full view
   const isStaff = role === 'staff';
   const isMember = role === 'student' || role === 'faculty';
-  const isSelfService = isMember; // student, faculty
+  const isSelfService = isMember || role === 'hod'; // student, faculty, hod
 
   // Tab only shown to management (admin/librarian) and staff
   const [activeTab, setActiveTab] = useState<'queue' | 'create'>(
@@ -164,7 +164,7 @@ export function ReservationsPage() {
         setReservations(myRes);
         setBooks(booksData);
       } else {
-        // admin, librarian, hod
+        // admin, librarian, staff
         const [allRes, booksData, membersData] = await Promise.all([
           getAllReservations(['pending', 'fulfilled', 'cancelled', 'expired']),
           getBooks(),
@@ -382,8 +382,8 @@ export function ReservationsPage() {
         />
       )}
 
-      {/* ── Member view (student/faculty) ── */}
-      {isMember && (
+      {/* ── Member view (student/faculty/hod) ── */}
+      {isSelfService && (
         <div className="space-y-6">
           {/* Create section */}
           <CreateView

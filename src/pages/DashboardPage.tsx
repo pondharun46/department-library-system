@@ -21,7 +21,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { formatRelativeTime } from '@/utils';
-import { canAccessView, getRoleLabel } from '@/lib/permissions';
+import { canAccessView, getAllowedViews, getRoleLabel } from '@/lib/permissions';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
 import { calendarDaysBetween, getMyLoans, utcCalendarDate } from '@/services/loans';
@@ -34,6 +34,7 @@ import {
   getMembers,
   getReports,
 } from '@/services';
+import { getMyReservations } from '@/services/reservations';
 import { getLibrarySettings } from '@/services/settings';
 
 import type {
@@ -308,6 +309,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   }
 
   const isStaff = role === 'staff';
+  const isHod = role === 'hod';
 
   const [
     books,
@@ -326,49 +328,56 @@ async function loadDashboardData(): Promise<DashboardData> {
     getLabManuals(),
     getReports(),
     isStaff ? Promise.resolve([]) : getMembers(),
-    isStaff ? Promise.resolve([]) : getActiveLoans(),
-    isStaff ? Promise.resolve([]) : getLoanHistory(),
+    isStaff || isHod ? Promise.resolve([]) : getActiveLoans(),
+    isStaff || isHod ? Promise.resolve([]) : getLoanHistory(),
     memberId ? getMyLoans().catch(() => []) : Promise.resolve([]),
-
-    isStaff
+    isHod
       ? (memberId
-          ? supabase
-              .from('reservations')
-              .select('*')
-              .eq('member_id', memberId)
-              .order('created_at', { ascending: false })
-          : Promise.resolve({ data: [], error: null }))
-      : supabase
-          .from('reservations')
-          .select('*')
-          .order('created_at', {
-            ascending: false,
-          }),
+          ? getMyReservations().catch(() => [])
+          : Promise.resolve([]))
+      : isStaff
+        ? (memberId
+            ? supabase
+                .from('reservations')
+                .select('*')
+                .eq('member_id', memberId)
+                .order('created_at', { ascending: false })
+            : Promise.resolve({ data: [], error: null }))
+        : supabase
+            .from('reservations')
+            .select('*')
+            .order('created_at', {
+              ascending: false,
+            }),
 
-    isStaff
-      ? (memberId
-          ? supabase
-              .from('fines')
-              .select('*')
-              .eq('member_id', memberId)
-              .order('created_at', { ascending: false })
-          : Promise.resolve({ data: [], error: null }))
-      : supabase
-          .from('fines')
-          .select('*')
-          .order('created_at', {
-            ascending: false,
-          }),
-
-    isStaff
+    isHod
       ? Promise.resolve({ data: [], error: null })
-      : supabase
-          .from('audit_logs')
-          .select('*')
-          .order('created_at', {
-            ascending: false,
-          })
-          .limit(15),
+      : isStaff
+        ? (memberId
+            ? supabase
+                .from('fines')
+                .select('*')
+                .eq('member_id', memberId)
+                .order('created_at', { ascending: false })
+            : Promise.resolve({ data: [], error: null }))
+        : supabase
+            .from('fines')
+            .select('*')
+            .order('created_at', {
+              ascending: false,
+            }),
+
+    isHod
+      ? Promise.resolve({ data: [], error: null })
+      : isStaff
+        ? Promise.resolve({ data: [], error: null })
+        : supabase
+            .from('audit_logs')
+            .select('*')
+            .order('created_at', {
+              ascending: false,
+            })
+            .limit(15),
 
     getLibrarySettings().catch(() => ({ faculty_borrow_limit: 10 })),
   ]);
@@ -384,14 +393,18 @@ async function loadDashboardData(): Promise<DashboardData> {
    */
 
   const reservations: Reservation[] =
-    reservationsResult.error
-      ? []
-      : ((reservationsResult.data ?? []) as unknown as Reservation[]);
+    isHod
+      ? ((reservationsResult ?? []) as unknown as Reservation[])
+      : ((reservationsResult as { error: unknown; data: unknown }).error
+        ? []
+        : ((reservationsResult as { data: unknown }).data ?? []) as unknown as Reservation[]);
 
   const fines: DashboardFine[] =
-    finesResult.error
+    isHod
       ? []
-      : ((finesResult.data ?? []) as unknown as DashboardFine[]);
+      : ((finesResult as { error: unknown; data: unknown }).error
+        ? []
+        : ((finesResult as { data: unknown }).data ?? []) as unknown as DashboardFine[]);
 
   const audits: DashboardAudit[] =
     auditResult.error
@@ -840,7 +853,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   const attention: DashboardData['attention'] =
     [];
 
-  if (overdueLoans.length > 0) {
+  if (overdueLoans.length > 0 && !isHod) {
     attention.push({
       type: 'Overdue',
       title: `${
@@ -859,7 +872,8 @@ async function loadDashboardData(): Promise<DashboardData> {
 
   if (
     pendingReservations.length >
-    0
+    0 &&
+    !isHod
   ) {
     attention.push({
       type: 'Reservation',
@@ -878,7 +892,7 @@ async function loadDashboardData(): Promise<DashboardData> {
     });
   }
 
-  if (activeFines.length > 0) {
+  if (!isHod && activeFines.length > 0) {
     attention.push({
       type: 'Fine',
       title: `${
@@ -900,6 +914,7 @@ async function loadDashboardData(): Promise<DashboardData> {
   }
 
   if (
+    !isHod &&
     available === 0 &&
     copies.length > 0
   ) {
@@ -1194,6 +1209,8 @@ export function DashboardPage({
   const roleLabel =
     getRoleLabel(role);
 
+  const allowedViews = getAllowedViews(role);
+
   const greetingName =
   role === 'admin'
     ? 'System Administrator'
@@ -1316,15 +1333,15 @@ export function DashboardPage({
     },
 
    {
-     label: 'Issued',
-     value: data.issued,
-     hint: 'Currently issued copies',
-     icon: ArrowRightLeft,
-    tone: 'accent' as Tone,
-    target:
-      'issue-return' as ViewId,
-    enabled:
-      canIssueReturn,
+      label: 'Issued',
+      value: data.issued,
+      hint: 'Currently issued copies',
+      icon: ArrowRightLeft,
+     tone: 'accent' as Tone,
+     target:
+       'issue-return' as ViewId,
+     enabled:
+       canIssueReturn,
   },
 
     {
@@ -1383,43 +1400,169 @@ export function DashboardPage({
     },
   ];
 
+  const viewCards: Array<{
+    label: string;
+    value: number;
+    hint: string;
+    icon: typeof BookOpen;
+    tone: Tone;
+    target: ViewId;
+    enabled: boolean;
+  }> =
+    role === 'hod'
+      ? allowedViews
+          .filter((view) => view !== 'dashboard')
+          .map((view) => {
+            switch (view) {
+              case 'books':
+                return {
+                  label: 'Book Titles',
+                  value: data.books,
+                  hint: `${
+                    data.totalCopies
+                  } physical cop${
+                    data.totalCopies === 1 ? 'y' : 'ies'
+                  }`,
+                  icon: BookOpen,
+                  tone: 'primary' as Tone,
+                  target: 'books' as ViewId,
+                  enabled: true,
+                };
+
+              case 'reports':
+                return {
+                  label: 'Project Reports',
+                  value: data.reports,
+                  hint: `${data.newReportsThisMonth} added this month`,
+                  icon: FileText,
+                  tone: 'primary' as Tone,
+                  target: 'reports' as ViewId,
+                  enabled: true,
+                };
+
+              case 'lab-manual':
+                return {
+                  label: 'Lab Manuals',
+                  value: data.labManuals,
+                  hint: `${data.newManualsThisMonth} added this month`,
+                  icon: FlaskConical,
+                  tone: 'primary' as Tone,
+                  target: 'lab-manual' as ViewId,
+                  enabled: true,
+                };
+
+              case 'members':
+                return {
+                  label: 'Members',
+                  value: data.members,
+                  hint: `${data.newMembersThisMonth} new this month`,
+                  icon: Users,
+                  tone: 'success' as Tone,
+                  target: 'members' as ViewId,
+                  enabled: true,
+                };
+
+              case 'reservations':
+                return {
+                  label: 'Reservations',
+                  value: data.myReservationsCount,
+                  hint: `${data.myPendingReservationsCount} pending`,
+                  icon: CalendarDays,
+                  tone: 'primary' as Tone,
+                  target: 'reservations' as ViewId,
+                  enabled: true,
+                };
+
+              case 'my-loans':
+                return {
+                  label: 'My Loans',
+                  value: data.myActiveLoansCount,
+                  hint: 'Your active loans',
+                  icon: ArrowRightLeft,
+                  tone: 'accent' as Tone,
+                  target: 'my-loans' as ViewId,
+                  enabled: true,
+                };
+
+              case 'notifications':
+                return {
+                  label: 'Notifications',
+                  value: 0,
+                  hint: 'View system notifications',
+                  icon: Bell,
+                  tone: 'primary' as Tone,
+                  target: 'notifications' as ViewId,
+                  enabled: true,
+                };
+
+              default:
+                return null;
+            }
+          })
+          .filter(Boolean) as unknown as Array<{
+    label: string;
+    value: number;
+    hint: string;
+    icon: typeof BookOpen;
+    tone: Tone;
+    target: ViewId;
+    enabled: boolean;
+  }>
+      : cards;
+
   /*
+
    * ---------------------------------------------------------
    * QUICK ACTIONS
    * ---------------------------------------------------------
    */
 
-  const quickActions = [
-    canIssueReturn && {
-      label: 'Issue / Return',
-      icon: ArrowRightLeft,
-      target:
-        'issue-return' as ViewId,
-    },
+  const quickActions = (() => {
+    if (role === 'hod') {
+      return [
+        canReports && {
+          label: 'Project Reports',
+          icon: FileText,
+          target: 'reports' as ViewId,
+        },
+        {
+          label: 'Lab Manuals',
+          icon: FlaskConical,
+          target: 'lab-manual' as ViewId,
+        },
+      ].filter(Boolean);
+    }
 
-    canMembers && {
-      label: 'Add Member',
-      icon: Users,
-      target:
-        'members' as ViewId,
-    },
+    return [
+      canIssueReturn && {
+        label: 'Issue / Return',
+        icon: ArrowRightLeft,
+        target:
+          'issue-return' as ViewId,
+      },
 
-    canBooks && {
-      label: 'Add Book',
-      icon: BookOpen,
-      target:
-        'books' as ViewId,
-    },
+      canMembers && {
+        label: 'Add Member',
+        icon: Users,
+        target:
+          'members' as ViewId,
+      },
 
-  canReports && {
-    label: 'Project Reports',
-    icon: FileText,
-    target:
-      'reports' as ViewId,
-  },
-  ].filter(
-    Boolean,
-  ) as {
+      canBooks && {
+        label: 'Add Book',
+        icon: BookOpen,
+        target:
+          'books' as ViewId,
+      },
+
+    canReports && {
+      label: 'Project Reports',
+      icon: FileText,
+      target:
+        'reports' as ViewId,
+    },
+    ].filter(Boolean);
+  })() as unknown as {
     label: string;
     icon: typeof Users;
     target: ViewId;
@@ -1723,7 +1866,7 @@ export function DashboardPage({
       {/* -------------------------------------------------- */}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {cards.map((card) => {
+        {viewCards.map((card) => {
           const Icon =
             card.icon;
 
@@ -1918,79 +2061,6 @@ export function DashboardPage({
               </div>
               <p className="mt-3 text-xs text-gray-500">
                 Currently issued copies
-              </p>
-            </button>
-          </>
-        )}
-
-        {role === 'hod' && (
-          <>
-            <button
-              type="button"
-              onClick={() => onNavigate('reports')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-gray-500">
-                    Project Reports
-                  </p>
-                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                    {loading ? '—' : data.reports}
-                  </p>
-                </div>
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
-                  <FileText className="h-5 w-5" />
-                </div>
-              </div>
-              <p className="mt-3 text-xs text-gray-500">
-                {data.newReportsThisMonth} added this month
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('lab-manual')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-gray-500">
-                    Lab Manuals
-                  </p>
-                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                    {loading ? '—' : data.labManuals}
-                  </p>
-                </div>
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
-                  <FlaskConical className="h-5 w-5" />
-                </div>
-              </div>
-              <p className="mt-3 text-xs text-gray-500">
-                {data.newManualsThisMonth} added this month
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('books')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-gray-500">
-                    Book Titles
-                  </p>
-                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                    {loading ? '—' : data.books}
-                  </p>
-                </div>
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
-                  <BookOpen className="h-5 w-5" />
-                </div>
-              </div>
-              <p className="mt-3 text-xs text-gray-500">
-                Total titles in catalog
               </p>
             </button>
           </>

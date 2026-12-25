@@ -395,17 +395,35 @@ describe('ReservationsPage staff queue', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the viewer queue without create or cancel actions', async () => {
+  it('shows self-service view for hod (own reservations only, no queue)', async () => {
     mocks.profile = { id: 'hod-1', role: 'hod' };
-    await renderStaffReady({ reservations: [makeReservation()] });
+    await renderMemberReady({ reservations: [makeReservation()] });
 
+    // No reservation queue tab
+    expect(
+      screen.queryByRole('button', { name: 'Reservation Queue' }),
+    ).not.toBeInTheDocument();
+
+    // Self-service create
+    expect(screen.getByRole('button', { name: 'Reserve Book' })).toBeInTheDocument();
+
+    // My Reservations view
     expect(screen.getByText('Algorithms')).toBeInTheDocument();
+    expect(screen.getByText(/Ready for pickup/)).toBeInTheDocument();
+    expect(screen.getByText('#1')).toBeInTheDocument();
+
+    // Can cancel own reservation
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(mocks.cancelReservation).toHaveBeenCalledWith('reservation-1'),
+    );
     expect(
-      screen.queryByRole('button', { name: 'New Reservation' }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Cancel/ }),
-    ).not.toBeInTheDocument();
+      await screen.findByText('Reservation cancelled.'),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.getMyReservations).toHaveBeenCalledTimes(2),
+    );
   });
 });
 

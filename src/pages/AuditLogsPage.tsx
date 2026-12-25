@@ -11,6 +11,7 @@ import {
   type AuditLog,
 } from '@/services/auditLogs';
 import { downloadCsv } from '@/lib/csv';
+import { useAuth } from '@/hooks/useAuth';
 import {
   ClipboardList,
   AlertCircle,
@@ -232,6 +233,7 @@ export function AuditLogsPage() {
     useState<AuditLogFilterValues>(emptyFilters);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const { profile } = useAuth();
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const hasActiveFilters =
@@ -362,6 +364,18 @@ export function AuditLogsPage() {
   function handlePageSizeChange(nextPageSize: PageSize) {
     setPageSize(nextPageSize);
     void loadAuditLogs(appliedFilters, 1, nextPageSize);
+  }
+
+  if (profile?.role === 'hod') {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view audit logs."
+        />
+      </div>
+    );
   }
 
   return (

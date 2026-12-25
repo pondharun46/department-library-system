@@ -21,7 +21,7 @@ import {
 
 import type { LoanWithDetails, RoleId } from '@/types';
 
-const STAFF_ROLES: RoleId[] = ['admin', 'hod', 'librarian', 'staff'];
+const STAFF_ROLES: RoleId[] = ['admin', 'librarian', 'staff'];
 
 function isStaffRole(role: RoleId | undefined): boolean {
   return Boolean(role && STAFF_ROLES.includes(role));
@@ -85,6 +85,18 @@ export function OverdueBooksPage() {
   useEffect(() => {
     void loadOverdueBooks();
   }, []);
+
+  if (profile?.role === 'hod') {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view overdue books."
+        />
+      </div>
+    );
+  }
 
   const overdueLoans = useMemo(() => {
     if (!profile) return [];
