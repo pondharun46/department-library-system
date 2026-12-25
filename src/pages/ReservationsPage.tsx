@@ -126,11 +126,11 @@ export function ReservationsPage() {
   const isViewer = isViewerRole(role); // hod: read-only full view
   const isStaff = role === 'staff';
   const isMember = role === 'student' || role === 'faculty';
-  const isSelfService = !isManagement && !isViewer; // student, faculty, staff
+  const isSelfService = isMember; // student, faculty
 
-  // Tab only shown to management (admin/librarian) or viewer (hod)
+  // Tab only shown to management (admin/librarian)
   const [activeTab, setActiveTab] = useState<'queue' | 'create'>(
-    isManagement || isViewer ? 'queue' : 'create'
+    isManagement ? 'queue' : 'create'
   );
 
   const [loading, setLoading] = useState(true);
@@ -309,7 +309,7 @@ export function ReservationsPage() {
         <div>
           <h2 className="font-serif text-2xl font-semibold text-primary-900">Reservations</h2>
           <p className="mt-1 text-sm text-gray-500">
-            {isStaff || isViewer
+            {isManagement || isStaff || isViewer
               ? `Manage the book reservation queue — ${pendingCount} pending of ${totalCount} total.`
               : 'Reserve books and track your reservation status.'}
           </p>
@@ -320,8 +320,8 @@ export function ReservationsPage() {
       {error && <Feedback tone="error" message={error} onDismiss={() => setError('')} />}
       {success && <Feedback tone="success" message={success} onDismiss={() => setSuccess('')} />}
 
-      {/* Tab bar — staff sees both tabs; members see only their reservations panel */}
-      {(isStaff || isViewer) && (
+      {/* Tab bar — management, staff, and viewer see Reservation Queue tab; management also sees New Reservation */}
+      {(isManagement || isStaff || isViewer) && (
         <div className="flex gap-4 border-b border-gray-200">
           <button
             className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
@@ -333,7 +333,7 @@ export function ReservationsPage() {
           >
             Reservation Queue
           </button>
-          {isStaff && (
+          {isManagement && (
             <button
               className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
                 activeTab === 'create'
@@ -348,21 +348,21 @@ export function ReservationsPage() {
         </div>
       )}
 
-      {/* ── Queue tab (staff/admin/librarian/hod) ── */}
-      {(isStaff || isViewer) && activeTab === 'queue' && (
+      {/* ── Queue view (management queue tab, staff, or hod) ── */}
+      {((isManagement && activeTab === 'queue') || isStaff || isViewer) && (
         <QueueView
           reservations={queueReservations}
           filterStatus={filterStatus}
           filterSearch={filterSearch}
           onFilterStatus={setFilterStatus}
           onFilterSearch={setFilterSearch}
-          onCancel={isStaff ? handleCancel : undefined}
+          onCancel={isManagement ? handleCancel : undefined}
           processing={processing}
         />
       )}
 
-      {/* ── Create tab (staff) ── */}
-      {isStaff && activeTab === 'create' && (
+      {/* ── Create tab (management create tab) ── */}
+      {isManagement && activeTab === 'create' && (
         <CreateView
           books={filteredBooks}
           members={filteredMembers}
