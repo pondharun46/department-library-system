@@ -212,7 +212,6 @@ export function MyLoansPage() {
                     <th className="px-5 py-3">Due Date</th>
                     <th className="px-5 py-3">Renewals</th>
                     <th className="px-5 py-3">Status</th>
-                    {canRenew && <th className="px-5 py-3">Action</th>}
                   </tr>
                 </thead>
 
@@ -276,24 +275,8 @@ export function MyLoansPage() {
                           ) : (
                             <Badge tone="success">Active</Badge>
                           )}
-                        </td>
-
-                        {canRenew && (
-                          <td className="px-5 py-4">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              loading={renewingLoanId === loan.id}
-                              disabled={limitReached || renewingLoanId !== null}
-                              onClick={() => void handleRenew(loan)}
-                            >
-                              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                              Renew
-                            </Button>
-                          </td>
-                        )}
-                      </tr>
+                         </td>
+                       </tr>
                     );
                   })}
                 </tbody>
