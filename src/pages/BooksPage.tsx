@@ -238,6 +238,10 @@ export function BooksPage() {
           book.shelf_location,
           book.category?.name,
           ...book.authors.map((author) => author.name),
+          ...book.copies.flatMap((copy) => [
+            copy.accession_number,
+            copy.barcode,
+          ]),
         ].filter((val): val is string => typeof val === 'string' && val.trim().length > 0).join(' ').toLowerCase();
         return haystack.includes(query);
       });
@@ -2825,6 +2829,9 @@ function downloadBookImportTemplate(): void {
     shelf_location: 'QA76',
     cover_url: '',
     description: '',
+    accession_number: '',
+    copy_status: '',
+    copy_no: '',
   };
 
   const headers = [...BOOK_IMPORT_HEADERS];

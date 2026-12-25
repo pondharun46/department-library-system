@@ -8,6 +8,7 @@ import {
   downloadReportImportTemplate,
   type ReportImportRowInput,
   type ReportImportPreviewRow,
+  type BulkReportImportResult,
 } from '@/services/reports';
 
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
@@ -45,6 +46,7 @@ export function BulkReportImporter({
   const [previewRows, setPreviewRows] = useState<ReportImportPreviewRow[]>([]);
   const [formError, setFormError] = useState('');
   const [importing, setImporting] = useState(false);
+  const [result, setResult] = useState<BulkReportImportResult | null>(null);
 
   const invalidCount = previewRows.filter((r) => r.errors.length > 0).length;
 
@@ -56,6 +58,8 @@ export function BulkReportImporter({
       const parsed = parseReportImportCsv(text);
       setRows(parsed);
       setPreviewRows(validateReportImportRows(parsed));
+      setResult(null);
+      setFormError('');
     } catch {
       setFormError('Failed to parse CSV.');
     }
@@ -63,11 +67,16 @@ export function BulkReportImporter({
 
   async function handleImport() {
     setImporting(true);
+    setFormError('');
+    setResult(null);
     try {
-      await importReports(rows);
+      const importResult = await importReports(rows);
+      setResult(importResult);
       await onImported();
-    } catch {
-      setFormError('Failed to import.');
+    } catch (cause) {
+      setFormError(
+        cause instanceof Error ? cause.message : 'Failed to import.',
+      );
     } finally {
       setImporting(false);
     }
@@ -89,9 +98,39 @@ export function BulkReportImporter({
           </Button>
           <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleFileChange} />
         </div>
-        <Button onClick={handleImport} disabled={importing || invalidCount > 0 || rows.length === 0}>
+        <Button onClick={handleImport} disabled={importing || rows.length === 0}>
           {importing ? 'Importing...' : `Import ${rows.length} reports`}
         </Button>
+        {result && result.failureCount > 0 && (
+          <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                <tr>
+                  <th className="px-4 py-2">Row</th>
+                  <th className="px-4 py-2">Report ID</th>
+                  <th className="px-4 py-2">Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {result.results
+                  .filter((r) => r.error)
+                  .map((r) => (
+                    <tr key={r.rowNumber}>
+                      <td className="px-4 py-2 font-mono text-gray-500">
+                        {r.rowNumber}
+                      </td>
+                      <td className="px-4 py-2 text-gray-600">
+                        {r.reportCode ?? '—'}
+                      </td>
+                      <td className="px-4 py-2 text-error-700">
+                        {r.error}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </Modal>
   );

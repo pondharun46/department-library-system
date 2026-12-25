@@ -57,6 +57,10 @@ type ActiveLoansPageSize =
 export function IssueReturnPage() {
   const { profile: currentUser } = useAuth();
   const isStaff = currentUser?.role === 'staff';
+  const canRenew =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'librarian' ||
+    currentUser?.role === 'staff';
   const [activeTabState, setActiveTabState] = useState<
     'issue' | 'return' | 'history'
   >('issue');
@@ -1280,24 +1284,26 @@ const handleReturn = (loan: LoanWithDetails) => {
                           </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex justify-end gap-2">
-                              <Button
-                                size="sm"
-                                onClick={() => handleRenew(loan)}
-                                disabled={
-                                  processing ||
-                                  isRenewalLimitReached(loan)
-                                }
-                                title={renewalLimitReason(loan)}
-                                aria-label={
-                                  renewalLimitReason(loan)
-                                    ? `Renew unavailable: ${renewalLimitReason(
-                                        loan,
-                                      )}`
-                                    : undefined
-                                }
-                              >
-                                Renew
-                              </Button>
+                              {canRenew && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => handleRenew(loan)}
+                                  disabled={
+                                    processing ||
+                                    isRenewalLimitReached(loan)
+                                  }
+                                  title={renewalLimitReason(loan)}
+                                  aria-label={
+                                    renewalLimitReason(loan)
+                                      ? `Renew unavailable: ${renewalLimitReason(
+                                          loan,
+                                        )}`
+                                      : undefined
+                                  }
+                                >
+                                  Renew
+                                </Button>
+                              )}
                               {!isStaff && (
                                 <Button
                                   size="sm"

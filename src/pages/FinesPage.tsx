@@ -134,6 +134,14 @@ export function FinesPage() {
       return;
     }
 
+    // Librarians cannot mark their own fine as paid.
+    if (
+      profile?.role === 'librarian' &&
+      fine.member?.profile?.id === profile?.id
+    ) {
+      return;
+    }
+
     const confirmed = window.confirm(
       `Mark this fine of ₹${Number(fine.amount).toFixed(2)} as paid?`
     );
@@ -253,6 +261,12 @@ export function FinesPage() {
                     const isPaid = fine.status === 'paid';
                     const isPaying = payingFineId === fine.id;
 
+                    // Librarians cannot mark their own fine as paid.
+                    const isOwnFine =
+                      fine.member?.profile?.id === profile?.id;
+                    const isLibrarianOwnFine =
+                      profile?.role === 'librarian' && isOwnFine;
+
                     const readableFineId = formatReferenceId(
                       fine.id,
                       'FINE'
@@ -327,7 +341,7 @@ export function FinesPage() {
                               <CheckCircle2 className="h-4 w-4" />
                               Paid
                             </span>
-                          ) : canCollect ? (
+                          ) : canCollect && !isLibrarianOwnFine ? (
                             <button
                               type="button"
                               onClick={() => handleMarkAsPaid(fine)}

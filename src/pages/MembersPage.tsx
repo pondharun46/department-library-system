@@ -209,6 +209,8 @@ export function MembersPage() {
   const canEditProfiles = currentUser?.role === 'admin';
   const canManageAccountStatus = currentUser?.role === 'admin';
 
+  const hideCheckboxColumn = currentUser?.role === 'hod' || currentUser?.role === 'librarian';
+
   if (currentUser?.role === 'faculty') {
     return (
       <div className="space-y-6">
@@ -873,30 +875,32 @@ export function MembersPage() {
               <table className="w-full min-w-[1000px] text-left text-sm">
                 <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
                   <tr>
-                    <th className="px-2 py-3">
-                      <input
-                        type="checkbox"
-                        checked={selectedMemberIds.size > 0 && selectedMemberIds.size === selectableCount}
-                        onChange={() => {
-                          if (selectedMemberIds.size === selectableCount) {
-                            clearSelection();
-                          } else {
-                            setSelectedMemberIds(
-                              new Set(
-                                profiles
-                                  .filter(
-                                    (p) =>
-                                      p.role !== 'admin' &&
-                                      p.id !== currentUser?.id,
-                                  )
-                                  .map((p) => p.id),
-                              ),
-                            );
-                          }
-                        }}
-                        aria-label="Select all"
-                      />
-                    </th>
+                    {!hideCheckboxColumn && (
+                      <th className="px-2 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedMemberIds.size > 0 && selectedMemberIds.size === selectableCount}
+                          onChange={() => {
+                            if (selectedMemberIds.size === selectableCount) {
+                              clearSelection();
+                            } else {
+                              setSelectedMemberIds(
+                                new Set(
+                                  profiles
+                                    .filter(
+                                      (p) =>
+                                        p.role !== 'admin' &&
+                                        p.id !== currentUser?.id,
+                                    )
+                                    .map((p) => p.id),
+                                ),
+                              );
+                            }
+                          }}
+                          aria-label="Select all"
+                        />
+                      </th>
+                    )}
                     <th className="px-5 py-3">User</th>
                     <th className="px-5 py-3">Role</th>
                     <th className="px-5 py-3">Department</th>
@@ -925,28 +929,30 @@ export function MembersPage() {
                         key={p.id}
                         className="hover:bg-gray-50"
                       >
-                        <td className="px-2 py-4">
-                          {p.role !== 'admin' && p.id !== currentUser?.id ? (
-                            <input
-                              type="checkbox"
-                              checked={selectedMemberIds.has(p.id)}
-                              onChange={() => {
-                                setSelectedMemberIds((current) => {
-                                  const next = new Set(current);
-                                  if (next.has(p.id)) {
-                                    next.delete(p.id);
-                                  } else {
-                                    next.add(p.id);
-                                  }
-                                  return next;
-                                });
-                              }}
-                              aria-label={`Select ${p.full_name || p.email}`}
-                            />
-                          ) : (
-                            <span className="text-gray-400 text-xs">—</span>
-                          )}
-                        </td>
+                        {!hideCheckboxColumn && (
+                          <td className="px-2 py-4">
+                            {p.role !== 'admin' && p.id !== currentUser?.id ? (
+                              <input
+                                type="checkbox"
+                                checked={selectedMemberIds.has(p.id)}
+                                onChange={() => {
+                                  setSelectedMemberIds((current) => {
+                                    const next = new Set(current);
+                                    if (next.has(p.id)) {
+                                      next.delete(p.id);
+                                    } else {
+                                      next.add(p.id);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                aria-label={`Select ${p.full_name || p.email}`}
+                              />
+                            ) : (
+                              <span className="text-gray-400 text-xs">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="px-5 py-4">
                           <p className="font-medium text-primary-900">
                             {p.full_name || 'Unnamed User'}

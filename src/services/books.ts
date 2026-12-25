@@ -1342,6 +1342,9 @@ export const BOOK_IMPORT_HEADERS = [
   'shelf_location',
   'cover_url',
   'description',
+  'accession_number',
+  'copy_status',
+  'copy_no',
 ] as const;
 
 export type BookImportHeader =
@@ -1454,14 +1457,6 @@ export function validateBookImportRows(
     ]),
   );
 
-  const catalogIsbns = new Set(
-    context.existingIsbns
-      .filter((isbn): isbn is string => Boolean(isbn))
-      .map(normalizeImportIsbn),
-  );
-
-  const fileIsbns = new Set<string>();
-
   return rows.map((row, index) => {
     const errors: string[] = [];
 
@@ -1478,16 +1473,6 @@ export function validateBookImportRows(
       if (!isValidIsbn(isbnRaw)) {
         errors.push('ISBN must be a valid ISBN-10 or ISBN-13.');
       }
-
-      const normalizedIsbn = normalizeImportIsbn(isbnRaw);
-
-      if (fileIsbns.has(normalizedIsbn)) {
-        errors.push('Duplicate ISBN in this CSV.');
-      } else if (catalogIsbns.has(normalizedIsbn)) {
-        errors.push('A book with this ISBN already exists in the catalog.');
-      }
-
-      fileIsbns.add(normalizedIsbn);
     }
 
     const publicationYear = parseOptionalImportInteger(
@@ -1511,6 +1496,26 @@ export function validateBookImportRows(
 
     if (pages != null && pages <= 0) {
       errors.push('Pages must be greater than zero.');
+    }
+
+    const accessionRaw =
+      (row.accession_number ?? row.copy_no ?? '').trim();
+    const copyStatusRaw = (row.copy_status ?? '').trim();
+
+    let copyStatus: BookCopyStatus | null = null;
+    if (copyStatusRaw) {
+      const matchedStatus = COPY_STATUSES.find(
+        (status) => status === copyStatusRaw.toLowerCase(),
+      );
+      if (!matchedStatus) {
+        errors.push(
+          `Invalid copy status "${copyStatusRaw}". Use one of: ${COPY_STATUSES.join(
+            ', ',
+          )}.`,
+        );
+      } else {
+        copyStatus = matchedStatus;
+      }
     }
 
     const bookTypeRaw = row.book_type?.trim() ?? '';
@@ -1680,6 +1685,26 @@ export async function importBooks(
           cover_url: blankToNull(row.cover_url),
           authorIds,
         });
+
+      const accessionNumber =
+        (row.accession_number ?? row.copy_no ?? '').trim() || null;
+      if (accessionNumber) {
+        const copyStatusRaw = (row.copy_status ?? '')
+          .trim()
+          .toLowerCase();
+        const matchedStatus = COPY_STATUSES.find(
+          (status) => status === copyStatusRaw,
+        );
+        await createBookCopy(bookId, {
+          accession_number: accessionNumber,
+          barcode: null,
+          status: matchedStatus ?? 'available',
+          condition: 'good',
+          replacement_price: 0,
+          location: null,
+          acquired_date: null,
+        });
+      }
 
       results.push({
         rowNumber: preview.rowNumber,

@@ -441,6 +441,8 @@ export interface BulkReportImportResult {
 export function validateReportImportRows(
   rows: ReportImportRowInput[],
 ): ReportImportPreviewRow[] {
+  const seenReportIds = new Set<string>();
+
   return rows.map((row, index) => {
     const errors: string[] = [];
     const rowNumber = index + 2;
@@ -455,29 +457,56 @@ export function validateReportImportRows(
     const project_type_raw = row.type?.trim() ?? '';
     const status_raw = row.status?.trim() ?? '';
 
-    if (!report_code) errors.push('Report ID is required.');
-    if (!register_number) errors.push('Register number is required.');
-    if (!student_name) errors.push('Student name is required.');
-    if (!project_title) errors.push('Project title is required.');
-    if (!supervisor_name) errors.push('Supervisor is required.');
-    if (!batch) errors.push('Batch is required.');
+    if (!report_code) {
+      errors.push('Not imported: missing report_id');
+    } else if (seenReportIds.has(report_code)) {
+      errors.push(`Not imported: duplicate report_id "${report_code}" in CSV`);
+    } else {
+      seenReportIds.add(report_code);
+    }
+
+    if (!register_number) {
+      errors.push('Not imported: missing register_number');
+    }
+    if (!student_name) {
+      errors.push('Not imported: missing student_name');
+    }
+    if (!project_title) {
+      errors.push('Not imported: missing project_title');
+    }
+    if (!supervisor_name) {
+      errors.push('Not imported: missing supervisor');
+    }
+    if (!batch) {
+      errors.push('Not imported: missing batch');
+    }
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(report_date)) {
-      errors.push('Date must be in YYYY-MM-DD format.');
+      errors.push(
+        `Not imported: invalid date "${report_date}" (expected YYYY-MM-DD)`,
+      );
     }
 
     let project_type: 'Internal' | 'External' = 'Internal';
     if (project_type_raw === 'Internal' || project_type_raw === 'External') {
       project_type = project_type_raw;
     } else {
-      errors.push('Type must be "Internal" or "External".');
+      errors.push(
+        `Not imported: invalid type "${project_type_raw}" (allowed: Internal, External)`,
+      );
     }
 
     let status: 'Planned' | 'In Progress' | 'Completed' = 'Planned';
-    if (status_raw === 'Planned' || status_raw === 'In Progress' || status_raw === 'Completed') {
+    if (
+      status_raw === 'Planned' ||
+      status_raw === 'In Progress' ||
+      status_raw === 'Completed'
+    ) {
       status = status_raw;
     } else {
-      errors.push('Status must be "Planned", "In Progress", or "Completed".');
+      errors.push(
+        `Not imported: invalid status "${status_raw}" (allowed: Planned, In Progress, Completed)`,
+      );
     }
 
     return {
@@ -496,20 +525,47 @@ export function validateReportImportRows(
   });
 }
 
+function formatSupabaseError(
+  error: Error & { code?: string; details?: string; hint?: string },
+): string {
+  const { code, details, message } = error;
+
+  if (code === '23505') {
+    return `report_id "${details || message}" already exists.`;
+  }
+
+  if (code === '23514') {
+    return `Check constraint violation: ${details || message}`;
+  }
+
+  if (code === '22P02') {
+    return `Invalid date or number format: ${details || message}`;
+  }
+
+  if (code === '42501') {
+    return `Permission denied: ${message}`;
+  }
+
+  return message || String(error);
+}
+
 export async function importReports(
   rows: ReportImportRowInput[],
 ): Promise<BulkReportImportResult> {
   const previewRows = validateReportImportRows(rows);
 
-  const blockedRow = previewRows.find((row) => row.errors.length > 0);
-  if (blockedRow) {
-    throw new Error(`Row ${blockedRow.rowNumber} is invalid (${blockedRow.errors[0]}).`);
-  }
-
   const results: ReportImportRowResult[] = [];
   let createdCount = 0;
 
   for (const preview of previewRows) {
+    if (preview.errors.length > 0) {
+      results.push({
+        rowNumber: preview.rowNumber,
+        error: preview.errors[0],
+      });
+      continue;
+    }
+
     try {
       await createReport({
         report_code: preview.report_code,
@@ -528,8 +584,16 @@ export async function importReports(
       });
       createdCount++;
       results.push({ rowNumber: preview.rowNumber, reportCode: preview.report_code });
-    } catch {
-      results.push({ rowNumber: preview.rowNumber, error: 'Failed to create report.' });
+    } catch (cause) {
+      const err = cause as Error & {
+        code?: string;
+        details?: string;
+        hint?: string;
+      };
+      results.push({
+        rowNumber: preview.rowNumber,
+        error: `Not imported: ${formatSupabaseError(err)}`,
+      });
     }
   }
 
