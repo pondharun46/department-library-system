@@ -373,6 +373,10 @@ async function loadDashboardData(): Promise<DashboardData> {
     getLibrarySettings().catch(() => ({ faculty_borrow_limit: 10 })),
   ]);
 
+  const now = new Date();
+
+  const today = utcCalendarDate();
+
   /*
    * ---------------------------------------------------------
    * Basic database results
@@ -464,10 +468,6 @@ async function loadDashboardData(): Promise<DashboardData> {
       tone: 'success',
     });
   }
-
-  const now = new Date();
-
-  const today = utcCalendarDate();
 
   const currentMonth = monthKey(now);
 
