@@ -152,7 +152,7 @@ export async function getAllReservations(
 export async function getMyReservations(): Promise<
   ReservationWithDetails[]
 > {
-  const [{ data: rowsData, error }, { data: positionData }] =
+  const [{ data: rowsData, error }, { data: rpcData, error: rpcError }] =
     await Promise.all([
       supabase
         .from('reservations')
@@ -163,6 +163,13 @@ export async function getMyReservations(): Promise<
 
   if (error) throw new Error(error.message);
 
+  if (rpcError) {
+    console.warn(
+      '[reservations] Failed to load queue positions from RPC; falling back to unknown positions:',
+      rpcError.message,
+    );
+  }
+
   const rows = (rowsData ?? []) as unknown as ReservationQueryRow[];
 
   // Queue positions come from a read-only RPC computed over ALL pending
@@ -170,12 +177,15 @@ export async function getMyReservations(): Promise<
   // returned by the RPC, so no other member's data is leaked. Key positions by
   // reservation id by matching each of the caller's rows on book_id; a member
   // holds at most one pending reservation per book.
-  const positionByBook = new Map<string, number>(
-    (Array.isArray(positionData) ? positionData : []).map((p) => [
-      p.book_id,
-      p.queue_position,
-    ]),
-  );
+  const positionByBook = new Map<string, number>();
+  const positionRows = Array.isArray(rpcData) ? rpcData : [];
+  for (const p of positionRows) {
+    const bookId = p?.book_id;
+    const position = Number(p?.queue_position);
+    if (bookId && Number.isFinite(position) && position > 0) {
+      positionByBook.set(bookId, position);
+    }
+  }
 
   const positions = new Map<string, number>();
   for (const row of rows) {
