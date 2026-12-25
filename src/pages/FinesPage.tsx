@@ -178,18 +178,6 @@ export function FinesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (profile?.role === 'hod') {
-    return (
-      <div className="space-y-6">
-        <EmptyState
-          icon={AlertCircle}
-          title="Access Denied"
-          description="You do not have permission to view fines."
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div>

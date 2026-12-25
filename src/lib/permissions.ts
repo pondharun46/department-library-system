@@ -80,6 +80,7 @@ const rolePermissions: Record<RoleId, ViewId[]> = {
     'reports',
     'lab-manual',
     'reservations',
+    'fines',
     'my-loans',
     'notifications',
     'members',

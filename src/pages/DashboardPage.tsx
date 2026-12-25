@@ -351,7 +351,13 @@ async function loadDashboardData(): Promise<DashboardData> {
             }),
 
     isHod
-      ? Promise.resolve({ data: [], error: null })
+      ? (memberId
+          ? supabase
+              .from('fines')
+              .select('*')
+              .eq('member_id', memberId)
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }))
       : isStaff
         ? (memberId
             ? supabase
@@ -400,11 +406,9 @@ async function loadDashboardData(): Promise<DashboardData> {
         : ((reservationsResult as { data: unknown }).data ?? []) as unknown as Reservation[]);
 
   const fines: DashboardFine[] =
-    isHod
+    ((finesResult as { error: unknown; data: unknown }).error
       ? []
-      : ((finesResult as { error: unknown; data: unknown }).error
-        ? []
-        : ((finesResult as { data: unknown }).data ?? []) as unknown as DashboardFine[]);
+      : ((finesResult as { data: unknown }).data ?? []) as unknown as DashboardFine[]);
 
   const audits: DashboardAudit[] =
     auditResult.error
@@ -1492,6 +1496,17 @@ export function DashboardPage({
                   icon: Bell,
                   tone: 'primary' as Tone,
                   target: 'notifications' as ViewId,
+                  enabled: true,
+                };
+
+              case 'fines':
+                return {
+                  label: 'Fines',
+                  value: data.myFinesCount,
+                  hint: data.myFineAmount > 0 ? `${formatCurrency(data.myFineAmount)} outstanding` : 'No outstanding amount',
+                  icon: IndianRupee,
+                  tone: 'warning' as Tone,
+                  target: 'fines' as ViewId,
                   enabled: true,
                 };
 
