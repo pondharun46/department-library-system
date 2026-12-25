@@ -78,6 +78,7 @@ export function FinesPage() {
   const canManage = profile
     ? canManageFines(profile.role) || profile.role === 'staff'
     : false;
+  const canCollect = profile ? canManageFines(profile.role) : false;
   const [fines, setFines] = useState<Fine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +127,10 @@ export function FinesPage() {
 
   async function handleMarkAsPaid(fine: Fine) {
     if (fine.status === 'paid') {
+      return;
+    }
+
+    if (profile?.role === 'staff') {
       return;
     }
 
@@ -322,7 +327,7 @@ export function FinesPage() {
                               <CheckCircle2 className="h-4 w-4" />
                               Paid
                             </span>
-                          ) : canManage ? (
+                          ) : canCollect ? (
                             <button
                               type="button"
                               onClick={() => handleMarkAsPaid(fine)}
