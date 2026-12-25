@@ -128,9 +128,9 @@ export function ReservationsPage() {
   const isMember = role === 'student' || role === 'faculty';
   const isSelfService = isMember; // student, faculty
 
-  // Tab only shown to management (admin/librarian)
+  // Tab only shown to management (admin/librarian) and staff
   const [activeTab, setActiveTab] = useState<'queue' | 'create'>(
-    isManagement ? 'queue' : 'create'
+    isManagement || isStaff ? 'queue' : 'create'
   );
 
   const [loading, setLoading] = useState(true);
@@ -168,7 +168,7 @@ export function ReservationsPage() {
         const [allRes, booksData, membersData] = await Promise.all([
           getAllReservations(['pending', 'fulfilled', 'cancelled', 'expired']),
           getBooks(),
-          isManagement ? getMembers() : Promise.resolve([]),
+          isManagement || isStaff ? getMembers() : Promise.resolve([]),
         ]);
         setReservations(allRes);
         setBooks(booksData);
@@ -246,8 +246,8 @@ export function ReservationsPage() {
     setSuccess('');
 
     try {
-      // For management: selectedMember is optional — they must choose one
-      if (isManagement && !selectedMember?.member) {
+      // For management and staff: selectedMember is optional — they must choose one
+      if ((isManagement || isStaff) && !selectedMember?.member) {
         setError('Select a member to reserve for.');
         setProcessing(false);
         return;
@@ -255,11 +255,11 @@ export function ReservationsPage() {
 
       await createReservation(
         selectedBook.id,
-        isManagement ? selectedMember?.member?.id : undefined
+        isManagement || isStaff ? selectedMember?.member?.id : undefined
       );
 
       setSuccess(
-        isManagement
+        isManagement || isStaff
           ? `Reservation created for ${selectedMember?.full_name} — ${selectedBook.title}.`
           : `You have reserved "${selectedBook.title}". We'll notify you when a copy is available.`
       );
@@ -320,7 +320,7 @@ export function ReservationsPage() {
       {error && <Feedback tone="error" message={error} onDismiss={() => setError('')} />}
       {success && <Feedback tone="success" message={success} onDismiss={() => setSuccess('')} />}
 
-      {/* Tab bar — management, staff, and viewer see Reservation Queue tab; management also sees New Reservation */}
+      {/* Tab bar — management, staff, and viewer see Reservation Queue tab; management and staff also see New Reservation */}
       {(isManagement || isStaff || isViewer) && (
         <div className="flex gap-4 border-b border-gray-200">
           <button
@@ -333,7 +333,7 @@ export function ReservationsPage() {
           >
             Reservation Queue
           </button>
-          {isManagement && (
+          {(isManagement || isStaff) && (
             <button
               className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
                 activeTab === 'create'
@@ -348,21 +348,21 @@ export function ReservationsPage() {
         </div>
       )}
 
-      {/* ── Queue view (management queue tab, staff, or hod) ── */}
-      {((isManagement && activeTab === 'queue') || isStaff || isViewer) && (
+      {/* ── Queue view (management queue tab, staff queue tab, or hod) ── */}
+      {(((isManagement || isStaff) && activeTab === 'queue') || isViewer) && (
         <QueueView
           reservations={queueReservations}
           filterStatus={filterStatus}
           filterSearch={filterSearch}
           onFilterStatus={setFilterStatus}
           onFilterSearch={setFilterSearch}
-          onCancel={isManagement ? handleCancel : undefined}
+          onCancel={isManagement || isStaff ? handleCancel : undefined}
           processing={processing}
         />
       )}
 
-      {/* ── Create tab (management create tab) ── */}
-      {isManagement && activeTab === 'create' && (
+      {/* ── Create tab (management / staff create tab) ── */}
+      {(isManagement || isStaff) && activeTab === 'create' && (
         <CreateView
           books={filteredBooks}
           members={filteredMembers}

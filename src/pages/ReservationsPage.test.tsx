@@ -560,3 +560,48 @@ describe('ReservationsPage member view', () => {
     );
   });
 });
+
+describe('ReservationsPage staff role', () => {
+  it('allows staff to view the reservation queue, see New Reservation tab, create reservation, and cancel reservation', async () => {
+    mocks.profile = { id: 'staff-1', role: 'staff' };
+    await renderStaffReady({ reservations: [makeReservation()] });
+
+    // View full reservation queue
+    expect(screen.getByText('Algorithms')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reservation Queue' })).toBeInTheDocument();
+
+    // See New Reservation tab and click it
+    const newReservationTab = screen.getByRole('button', { name: 'New Reservation' });
+    expect(newReservationTab).toBeInTheDocument();
+    fireEvent.click(newReservationTab);
+
+    // Create reservation for a member
+    fireEvent.change(bookSearchInput(), { target: { value: 'Algo' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Algorithms/ }));
+
+    fireEvent.change(memberSearchInput(), { target: { value: 'Asha' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Asha Verma/ }));
+
+    const submit = screen.getByRole('button', { name: 'Create Reservation' });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() =>
+      expect(mocks.createReservation).toHaveBeenCalledWith('book-1', 'member-1'),
+    );
+    expect(
+      await screen.findByText('Reservation created for Asha Verma — Algorithms.'),
+    ).toBeInTheDocument();
+
+    // Go back to Queue tab and cancel reservation
+    fireEvent.click(screen.getByRole('button', { name: 'Reservation Queue' }));
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
+
+    await waitFor(() =>
+      expect(mocks.cancelReservation).toHaveBeenCalledWith('reservation-1'),
+    );
+    expect(
+      await screen.findByText('Reservation cancelled.'),
+    ).toBeInTheDocument();
+  });
+});
