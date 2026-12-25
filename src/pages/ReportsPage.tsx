@@ -146,7 +146,8 @@ export function ReportsPage() {
     ? (profile.role === 'admin' ||
       profile.role === 'librarian' ||
       profile.role === 'staff' ||
-      profile.role === 'hod')
+      profile.role === 'hod' ||
+      profile.role === 'faculty')
     : false;
 
   /* ------------------------------------------------------------------------ */

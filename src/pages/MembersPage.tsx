@@ -209,6 +209,30 @@ export function MembersPage() {
   const canEditProfiles = currentUser?.role === 'admin';
   const canManageAccountStatus = currentUser?.role === 'admin';
 
+  if (currentUser?.role === 'faculty') {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view members."
+        />
+      </div>
+    );
+  }
+
+  if (currentUser?.role === 'student') {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view members."
+        />
+      </div>
+    );
+  }
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');

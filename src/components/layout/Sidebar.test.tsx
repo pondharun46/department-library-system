@@ -89,7 +89,6 @@ describe('Sidebar role filtering', () => {
       'Lab Manual',
       'Reservations',
       'Fines',
-      'Overdue Books',
       'My Loans',
       'Notifications',
     ]);

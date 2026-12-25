@@ -53,7 +53,6 @@ import type { NavItem, RoleId, ViewId } from '@/types';
  * - Lab manuals
  * - Reservations
  * - Fines
- * - Overdue Books
  * - My Loans (self-service)
  * - Notifications
  */
@@ -131,7 +130,6 @@ const rolePermissions: Record<RoleId, ViewId[]> = {
     'lab-manual',
     'reservations',
     'fines',
-    'overdue-books',
     'my-loans',
     'notifications',
   ],

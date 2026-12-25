@@ -366,7 +366,11 @@ export function AuditLogsPage() {
     void loadAuditLogs(appliedFilters, 1, nextPageSize);
   }
 
-  if (profile?.role === 'hod') {
+  if (
+    profile?.role === 'hod' ||
+    profile?.role === 'faculty' ||
+    profile?.role === 'student'
+  ) {
     return (
       <div className="space-y-6">
         <EmptyState
