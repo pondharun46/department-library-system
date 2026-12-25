@@ -143,7 +143,9 @@ export function ReportsPage() {
   );
 
   const canManage = profile
-    ? (profile.role === 'admin' || profile.role === 'librarian')
+    ? (profile.role === 'admin' ||
+      profile.role === 'librarian' ||
+      profile.role === 'staff')
     : false;
 
   /* ------------------------------------------------------------------------ */

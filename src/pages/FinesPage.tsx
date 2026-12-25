@@ -75,7 +75,9 @@ function bookLoanDisplay(fine: Fine): string {
 
 export function FinesPage() {
   const { profile } = useAuth();
-  const canManage = profile ? canManageFines(profile.role) : false;
+  const canManage = profile
+    ? canManageFines(profile.role) || profile.role === 'staff'
+    : false;
   const [fines, setFines] = useState<Fine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +88,12 @@ export function FinesPage() {
       setLoading(true);
       setError(null);
 
-      if (profile && (profile.role === 'admin' || profile.role === 'librarian')) {
+      if (
+        profile &&
+        (profile.role === 'admin' ||
+          profile.role === 'librarian' ||
+          profile.role === 'staff')
+      ) {
         await syncOverdueFines();
       }
 

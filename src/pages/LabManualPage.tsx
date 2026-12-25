@@ -103,7 +103,9 @@ export function LabManualPage() {
 
   const [error, setError] = useState<string | null>(null);
 
-  const canManage = profile ? canManageBooks(profile.role) : false;
+  const canManage = profile
+    ? canManageBooks(profile.role) || profile.role === 'staff'
+    : false;
 
   async function loadManuals() {
     try {

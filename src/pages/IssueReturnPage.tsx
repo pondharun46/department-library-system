@@ -56,7 +56,11 @@ type ActiveLoansPageSize =
 
 export function IssueReturnPage() {
   const { profile: currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<'issue' | 'return' | 'history'>('issue');
+  const isStaff = currentUser?.role === 'staff';
+  const [activeTabState, setActiveTabState] = useState<
+    'issue' | 'return' | 'history'
+  >('issue');
+  const activeTab = isStaff ? 'return' : activeTabState;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -392,7 +396,13 @@ const [renewDueDate, setRenewDueDate] =
     memberActiveLoansCount < borrowLimit;
   const handleIssue = async (e: FormEvent) => {
     e.preventDefault();
-    if (processing || !selectedMember?.member || !selectedCopy || !currentUser) {
+    if (
+      isStaff ||
+      processing ||
+      !selectedMember?.member ||
+      !selectedCopy ||
+      !currentUser
+    ) {
       return;
     }
     setProcessing(true);
@@ -425,7 +435,7 @@ const [renewDueDate, setRenewDueDate] =
   // Open the return dialog.
 // Open the return dialog.
 const handleReturn = (loan: LoanWithDetails) => {
-  if (!currentUser) return;
+  if (!currentUser || isStaff) return;
 
   setReturnLoan(loan);
   setReturnCondition('good');
@@ -519,7 +529,7 @@ const handleReturn = (loan: LoanWithDetails) => {
     (!requiresLibrarianAmount || hasValidLibrarianAmount) &&
     hasValidReplacementDetails;
   const confirmReturn = async () => {
-    if (!returnLoan || !currentUser) return;
+    if (!returnLoan || !currentUser || isStaff) return;
     if (
       requiresResolution &&
       !returnResolution
@@ -720,7 +730,10 @@ const handleReturn = (loan: LoanWithDetails) => {
     );
   }
 
-  if (!currentUser || !canManageCirculation(currentUser.role)) {
+  const canAccessCirculation =
+    currentUser != null &&
+    (canManageCirculation(currentUser.role) || isStaff);
+  if (!currentUser || !canAccessCirculation) {
     return (
       <div className="flex min-h-screen items-center justify-center p-4">
         <EmptyState
@@ -759,23 +772,25 @@ const handleReturn = (loan: LoanWithDetails) => {
         />
       )}
       <div className="flex gap-4 border-b border-gray-200">
-        <button
-          className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
-            activeTab === 'issue'
-              ? 'border-primary-600 text-primary-700'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-          onClick={() => setActiveTab('issue')}
-        >
-          Issue Book
-        </button>
+        {!isStaff && (
+          <button
+            className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+              activeTab === 'issue'
+                ? 'border-primary-600 text-primary-700'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+            onClick={() => setActiveTabState('issue')}
+          >
+            Issue Book
+          </button>
+        )}
         <button
           className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
             activeTab === 'return'
               ? 'border-primary-600 text-primary-700'
               : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
-          onClick={() => setActiveTab('return')}
+          onClick={() => setActiveTabState('return')}
         >
           Return Book / Active Loans
         </button>
@@ -785,7 +800,7 @@ const handleReturn = (loan: LoanWithDetails) => {
               ? 'border-primary-600 text-primary-700'
               : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
-          onClick={() => setActiveTab('history')}
+          onClick={() => setActiveTabState('history')}
         >
           Loan History
         </button>
@@ -1283,13 +1298,15 @@ const handleReturn = (loan: LoanWithDetails) => {
                               >
                                 Renew
                               </Button>
-                              <Button
-                                size="sm"
-                                onClick={() => handleReturn(loan)}
-                                disabled={processing}
-                              >
-                                Process Return
-                              </Button>
+                              {!isStaff && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => handleReturn(loan)}
+                                  disabled={processing}
+                                >
+                                  Process Return
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1672,7 +1689,7 @@ const handleReturn = (loan: LoanWithDetails) => {
   </div>
 )}
       {/* Return Condition Dialog */}
-      {returnLoan && (
+      {!isStaff && returnLoan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             ref={returnDialogRef}
