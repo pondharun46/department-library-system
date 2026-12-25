@@ -15,6 +15,7 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   calendarDaysBetween,
   getActiveLoans,
+  syncOverdueFines,
   utcCalendarDate,
 } from '@/services/loans';
 
@@ -61,6 +62,10 @@ export function OverdueBooksPage() {
     try {
       setLoading(true);
       setError(null);
+
+      if (profile && (profile.role === 'admin' || profile.role === 'librarian')) {
+        await syncOverdueFines();
+      }
 
       const activeLoans =
         await getActiveLoans();

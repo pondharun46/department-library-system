@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { createAuditLog } from '@/services/auditLogs';
+import { getLibrarySettings } from '@/services/settings';
 import type {
   Book,
   BookCopy,
@@ -203,6 +204,103 @@ export function utcCalendarDate(): string {
     2,
     '0'
   )}-${String(today.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function localCalendarDate(): string {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+let overdueSyncPromise: Promise<void> | null = null;
+
+export async function syncOverdueFines(): Promise<void> {
+  if (overdueSyncPromise) {
+    return overdueSyncPromise;
+  }
+
+  overdueSyncPromise = (async () => {
+    try {
+      const settings = await getLibrarySettings();
+      const finePerDay = Number(settings.fine_per_day ?? 0);
+      const maxFine = Number(settings.max_fine ?? 0);
+      const gracePeriod = Number(
+        (settings as unknown as Record<string, unknown>).grace_period ?? 0
+      );
+
+      if (finePerDay <= 0 || maxFine <= 0) {
+        return;
+      }
+
+      const today = localCalendarDate();
+
+      const { data: activeLoans, error: loansError } = await supabase
+        .from('loans')
+        .select('*')
+        .is('returned_at', null)
+        .in('status', ['active', 'overdue']);
+
+      if (loansError || !activeLoans) {
+        return;
+      }
+
+      for (const loan of activeLoans) {
+        const dueDate = loan.due_date.slice(0, 10);
+        const daysOverdue = calendarDaysBetween(dueDate, today);
+
+        if (daysOverdue > gracePeriod) {
+          const effectiveDays = daysOverdue - gracePeriod;
+          const amount = Math.min(effectiveDays * finePerDay, maxFine);
+
+          if (amount > 0) {
+            const { data: existingFines } = await supabase
+              .from('fines')
+              .select('*')
+              .eq('loan_id', loan.id)
+              .eq('status', 'pending');
+
+            if (existingFines && existingFines.length > 0) {
+              const primaryFine = existingFines[0];
+              await supabase
+                .from('fines')
+                .update({
+                  amount,
+                  reason: `Overdue fine - ${daysOverdue} days overdue`,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', primaryFine.id);
+
+              if (existingFines.length > 1) {
+                const duplicateIds = existingFines.slice(1).map((f) => f.id);
+                await supabase
+                  .from('fines')
+                  .delete()
+                  .in('id', duplicateIds);
+              }
+            } else {
+              await supabase
+                .from('fines')
+                .insert({
+                  loan_id: loan.id,
+                  member_id: loan.member_id,
+                  amount,
+                  reason: `Overdue fine - ${daysOverdue} days overdue`,
+                  status: 'pending',
+                });
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Failed to sync overdue fines:', err);
+    } finally {
+      overdueSyncPromise = null;
+    }
+  })();
+
+  return overdueSyncPromise;
 }
 
 /** Difference in calendar days, independent of local UTC offset and DST. */
@@ -649,6 +747,25 @@ export async function returnBookWithCondition(
       error,
       'Unable to process the book return.'
     );
+  }
+
+  try {
+    const { data: pendingFines } = await supabase
+      .from('fines')
+      .select('*')
+      .eq('loan_id', loanId)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true });
+
+    if (pendingFines && pendingFines.length > 1) {
+      const duplicates = pendingFines.slice(0, -1).map((f) => f.id);
+      await supabase
+        .from('fines')
+        .delete()
+        .in('id', duplicates);
+    }
+  } catch (cleanupErr) {
+    console.error('Error cleaning up duplicate fines after return:', cleanupErr);
   }
 
   await createAuditLog({

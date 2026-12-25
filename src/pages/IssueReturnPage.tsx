@@ -30,6 +30,7 @@ import {
   returnBookWithCondition,
   utcCalendarDate,
   calendarDaysBetween,
+  syncOverdueFines,
 } from '@/services/loans';
 import { getLibrarySettings } from '@/services/settings';
 import type { LibrarySettings } from '@/services/settings';
@@ -125,6 +126,10 @@ const [renewDueDate, setRenewDueDate] =
     setLoading(true);
     setError('');
     try {
+      if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'librarian')) {
+        await syncOverdueFines();
+      }
+
       const [
         membersData,
         booksData,

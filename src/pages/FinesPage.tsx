@@ -15,6 +15,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { canManageFines } from '@/lib/permissions';
 import { supabase } from '@/lib/supabase';
+import { syncOverdueFines } from '@/services/loans';
 
 /**
  * Converts an internal UUID into a shorter readable reference.
@@ -84,6 +85,10 @@ export function FinesPage() {
     try {
       setLoading(true);
       setError(null);
+
+      if (profile && (profile.role === 'admin' || profile.role === 'librarian')) {
+        await syncOverdueFines();
+      }
 
       const data = await getFines();
       if (canManage) {
