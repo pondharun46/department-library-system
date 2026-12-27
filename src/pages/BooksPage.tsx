@@ -7,10 +7,12 @@ import {
   type ChangeEvent,
   type FormEvent,
   type ReactNode,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 
 import {
   BookOpen,
+  Copy,
   Download,
   Eye,
   Pencil,
@@ -29,9 +31,10 @@ import {
   CardHeader,
 } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Spinner } from '@/components/ui/Spinner';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/components/ui/Toast';
 
 import {
   buildCsv,
@@ -120,6 +123,7 @@ const initialFilters: BookListFilters = {
 
 export function BooksPage() {
   const { profile } = useAuth();
+  const toast = useToast();
 
   const [allBooks, setAllBooks] = useState<BookWithDetails[]>([]);
   const [authors, setAuthors] = useState<Author[]>([]);
@@ -148,6 +152,45 @@ export function BooksPage() {
 
   const [showBulkImport, setShowBulkImport] =
     useState(false);
+
+  const catalogScrollRef = useRef<HTMLDivElement>(null);
+  const dragStartX = useRef(0);
+  const dragStartScrollLeft = useRef(0);
+  const dragHasDragged = useRef(false);
+  const isDragging = useRef(false);
+
+  const endDrag = (el: HTMLElement) => {
+    isDragging.current = false;
+    dragHasDragged.current = false;
+    el.classList.remove('cursor-grabbing', 'select-none');
+  };
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+
+    if (
+      target &&
+      target.closest(
+        'button, a, input, select, textarea, [role="button"], [data-no-drag]',
+      )
+    ) {
+      return;
+    }
+
+    const el = event.currentTarget as HTMLElement;
+
+    isDragging.current = true;
+    dragStartX.current = event.clientX;
+    dragStartScrollLeft.current = el.scrollLeft;
+    dragHasDragged.current = false;
+
+    el.classList.remove('cursor-grab');
+    el.classList.add('cursor-grabbing', 'select-none');
+  };
 
   const canManage = Boolean(
     profile && canManageBooks(profile.role),
@@ -203,6 +246,46 @@ export function BooksPage() {
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  /* ------------------------------------------------------------------------ */
+  /* CATALOG SCROLL PANNING                                                   */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    const onMove = (moveEvent: MouseEvent) => {
+      if (!isDragging.current) return;
+
+      const el = catalogScrollRef.current;
+      if (!el) return;
+
+      const deltaX = moveEvent.clientX - dragStartX.current;
+
+      if (!dragHasDragged.current && Math.abs(deltaX) <= 4) {
+        return;
+      }
+
+      dragHasDragged.current = true;
+      moveEvent.preventDefault();
+      el.scrollLeft = dragStartScrollLeft.current - deltaX;
+    };
+
+    const onUp = () => {
+      if (!isDragging.current) return;
+
+      const el = catalogScrollRef.current;
+      if (el) {
+        endDrag(el);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, []);
 
   /* ------------------------------------------------------------------------ */
   /* FILTERED BOOKS                                                           */
@@ -287,6 +370,15 @@ export function BooksPage() {
   const showSuccess = (message: string) => {
     setError('');
     setNotice(message);
+  };
+
+  const copyBookId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      toast.success(`Copied ID: ${id}`);
+    } catch {
+      toast.error(`Failed to copy ID: ${id}`);
+    }
   };
 
   async function handleDeleteBook(
@@ -614,9 +706,7 @@ export function BooksPage() {
       
         <CardBody className="p-0">
           {loading ? (
-            <div className="flex min-h-64 items-center justify-center">
-              <Spinner label="Loading catalog..." />
-            </div>
+            <TableSkeleton rows={6} columns={11} />
           ) : catalogRows.length === 0 ? (
             <EmptyState
               icon={BookOpen}
@@ -624,7 +714,16 @@ export function BooksPage() {
               description="Try a different search or filter."
             />
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              ref={catalogScrollRef}
+              onMouseDown={handleMouseDown}
+              onMouseLeave={(event) => {
+                if (isDragging.current) {
+                  endDrag(event.currentTarget);
+                }
+              }}
+              className="overflow-x-auto cursor-grab"
+            >
               <table className="w-full min-w-[1500px] text-left text-sm">
 
                 <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
@@ -685,7 +784,7 @@ export function BooksPage() {
                     ({ book, copy }) => (
                       <tr
                         key={`${book.id}-${copy?.id ?? 'no-copy'}`}
-                        className="transition-surface hover:bg-surface-card"
+                        className="group transition-surface hover:bg-surface-card"
                       >
 
                         <td className="tabular-data px-5 py-4 font-mono text-xs text-ink-secondary">
@@ -759,13 +858,14 @@ export function BooksPage() {
                         </td>
 
                         <td className="px-5 py-4">
-                          <div className="flex justify-end gap-1">
+                          <div className="flex justify-end gap-1 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity duration-150">
 
                             <IconButton
                               label="View book"
-                              onClick={() =>
-                                setSelectedBook(book)
-                              }
+                              title="View"
+                              onClick={() => {
+                                setSelectedBook(book);
+                              }}
                             >
                               <Eye className="h-4 w-4" />
                             </IconButton>
@@ -774,33 +874,44 @@ export function BooksPage() {
                               <>
                                 <IconButton
                                   label="Edit book"
-                                  onClick={() =>
-                                    setEditingBook(book)
-                                  }
+                                  title="Edit"
+                                  onClick={() => {
+                                    setEditingBook(book);
+                                  }}
                                 >
                                   <Pencil className="h-4 w-4" />
                                 </IconButton>
 
                                 <IconButton
                                   label="Delete book"
-                                  onClick={() =>
-                                    void handleDeleteBook(
-                                      book,
-                                    )
-                                  }
+                                  title="Delete"
+                                  onClick={() => {
+                                    void handleDeleteBook(book);
+                                  }}
                                 >
                                   <Trash2 className="h-4 w-4" />
+                                </IconButton>
+
+                                <IconButton
+                                  label="Copy ID"
+                                  title="Copy ID"
+                                  onClick={() => {
+                                    void copyBookId(book.book_code);
+                                  }}
+                                >
+                                  <Copy className="h-4 w-4" />
                                 </IconButton>
 
                                 {copy && (
                                   <IconButton
                                     label="Edit copy"
-                                    onClick={() =>
+                                    title="Edit copy"
+                                    onClick={() => {
                                       setEditingCopy({
                                         book,
                                         copy,
-                                      })
-                                    }
+                                      });
+                                    }}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </IconButton>
@@ -1049,10 +1160,12 @@ function Feedback({
 
 function IconButton({
   label,
+  title,
   onClick,
   children,
 }: {
   label: string;
+  title?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -1063,6 +1176,7 @@ function IconButton({
       size="sm"
       onClick={onClick}
       aria-label={label}
+      title={title}
     >
       {children}
     </Button>

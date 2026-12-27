@@ -3,12 +3,15 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 
 import {
+  Copy,
   Download,
   Eye,
   FileText,
@@ -29,9 +32,11 @@ import {
 } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 
 import { useAuth } from '@/hooks/useAuth';
 import { useAccessibleModal } from '@/hooks/useAccessibleModal';
+import { useToast } from '@/components/ui/Toast';
 
 import {
   createReport,
@@ -82,6 +87,7 @@ const emptyForm: ReportForm = {
 
 export function ReportsPage() {
   const { profile } = useAuth();
+  const toast = useToast();
 
   const [reports, setReports] = useState<Report[]>([]);
 
@@ -130,6 +136,45 @@ export function ReportsPage() {
 
   const [formError, setFormError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const reportsScrollRef = useRef<HTMLDivElement>(null);
+  const dragStartX = useRef(0);
+  const dragStartScrollLeft = useRef(0);
+  const dragHasDragged = useRef(false);
+  const isDragging = useRef(false);
+
+  const endDrag = (el: HTMLElement) => {
+    isDragging.current = false;
+    dragHasDragged.current = false;
+    el.classList.remove('cursor-grabbing', 'select-none');
+  };
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+
+    if (
+      target &&
+      target.closest(
+        'button, a, input, select, textarea, [role="button"], [data-no-drag]',
+      )
+    ) {
+      return;
+    }
+
+    const el = event.currentTarget as HTMLElement;
+
+    isDragging.current = true;
+    dragStartX.current = event.clientX;
+    dragStartScrollLeft.current = el.scrollLeft;
+    dragHasDragged.current = false;
+
+    el.classList.remove('cursor-grab');
+    el.classList.add('cursor-grabbing', 'select-none');
+  };
 
   const editorDialogRef = useAccessibleModal(
     showEditor,
@@ -181,6 +226,46 @@ export function ReportsPage() {
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
+
+  /* ------------------------------------------------------------------------ */
+  /* REPORTS TABLE SCROLL PANNING                                             */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    const onMove = (moveEvent: MouseEvent) => {
+      if (!isDragging.current) return;
+
+      const el = reportsScrollRef.current;
+      if (!el) return;
+
+      const deltaX = moveEvent.clientX - dragStartX.current;
+
+      if (!dragHasDragged.current && Math.abs(deltaX) <= 4) {
+        return;
+      }
+
+      dragHasDragged.current = true;
+      moveEvent.preventDefault();
+      el.scrollLeft = dragStartScrollLeft.current - deltaX;
+    };
+
+    const onUp = () => {
+      if (!isDragging.current) return;
+
+      const el = reportsScrollRef.current;
+      if (el) {
+        endDrag(el);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, []);
 
   /* ------------------------------------------------------------------------ */
   /* FILTER                                                                   */
@@ -299,6 +384,15 @@ export function ReportsPage() {
     setShowDetails(false);
     setViewingReport(null);
   }
+
+  const copyReportId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      toast.success(`Copied ID: ${id}`);
+    } catch {
+      toast.error(`Failed to copy ID: ${id}`);
+    }
+  };
 
   function openDetails(report: Report) {
     setViewingReport(report);
@@ -839,9 +933,7 @@ export function ReportsPage() {
 
         <CardBody className="p-0">
           {loading ? (
-            <div className="flex min-h-[250px] items-center justify-center">
-              <Spinner label="Loading reports…" />
-            </div>
+            <TableSkeleton rows={6} columns={11} />
           ) : filteredReports.length === 0 ? (
             <EmptyState
               title="No reports found"
@@ -852,7 +944,16 @@ export function ReportsPage() {
               }
             />
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              ref={reportsScrollRef}
+              onMouseDown={handleMouseDown}
+              onMouseLeave={(event) => {
+                if (isDragging.current) {
+                  endDrag(event.currentTarget);
+                }
+              }}
+              className="overflow-x-auto cursor-grab"
+            >
               <table className="w-full min-w-[1900px] text-left text-sm">
                 <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                   <tr className="text-left">
@@ -914,7 +1015,7 @@ export function ReportsPage() {
                     return (
                       <tr
                         key={report.id}
-                        className="border-b border-line transition-surface last:border-0 hover:bg-surface-card"
+                        className="group border-b border-line transition-surface last:border-0 hover:bg-surface-card"
                       >
                         <td className="tabular-data px-4 py-4 text-ink-secondary">
                           {index + 1}
@@ -1088,13 +1189,15 @@ export function ReportsPage() {
                         {/* ACTIONS */}
 
                         <td className="px-4 py-4">
-                          <div className="flex justify-end gap-1">
+                          <div className="flex justify-end gap-1 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity duration-150">
                             <button
                               type="button"
                               title="View"
-                              onClick={() =>
-                                openDetails(report)
-                              }
+                              aria-label="View"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openDetails(report);
+                              }}
                               className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone hover:text-ink-primary"
                             >
                               <Eye className="h-4 w-4" />
@@ -1105,9 +1208,11 @@ export function ReportsPage() {
                                 <button
                                   type="button"
                                   title="Edit"
-                                  onClick={() =>
-                                    openEdit(report)
-                                  }
+                                  aria-label="Edit"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    openEdit(report);
+                                  }}
                                   className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone hover:text-ink-primary"
                                 >
                                   <Pencil className="h-4 w-4" />
@@ -1115,12 +1220,26 @@ export function ReportsPage() {
 
                                 <button
                                   type="button"
+                                  title="Copy ID"
+                                  aria-label="Copy ID"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void copyReportId(report.report_code);
+                                  }}
+                                  className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone hover:text-ink-primary"
+                                >
+                                  <Copy className="h-4 w-4" />
+                                </button>
+
+                                <button
+                                  type="button"
                                   title="Delete"
                                   aria-label={`Delete report ${report.report_code}`}
                                   disabled={deletingReportId === report.id}
-                                  onClick={() =>
-                                    void handleDelete(report)
-                                  }
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void handleDelete(report);
+                                  }}
                                   className="min-h-[44px] min-w-[44px] rounded-md p-2 text-status-overdue-text hover:bg-status-overdue-bg/40 hover:text-status-overdue-text disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {deletingReportId === report.id

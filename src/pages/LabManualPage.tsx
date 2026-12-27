@@ -1,8 +1,10 @@
 import {
   useEffect,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 
 import {
@@ -103,6 +105,45 @@ export function LabManualPage() {
 
   const [error, setError] = useState<string | null>(null);
 
+  const labManualScrollRef = useRef<HTMLDivElement>(null);
+  const dragStartX = useRef(0);
+  const dragStartScrollLeft = useRef(0);
+  const dragHasDragged = useRef(false);
+  const isDragging = useRef(false);
+
+  const endDrag = (el: HTMLElement) => {
+    isDragging.current = false;
+    dragHasDragged.current = false;
+    el.classList.remove('cursor-grabbing', 'select-none');
+  };
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+
+    if (
+      target &&
+      target.closest(
+        'button, a, input, select, textarea, [role="button"], [data-no-drag]',
+      )
+    ) {
+      return;
+    }
+
+    const el = event.currentTarget as HTMLElement;
+
+    isDragging.current = true;
+    dragStartX.current = event.clientX;
+    dragStartScrollLeft.current = el.scrollLeft;
+    dragHasDragged.current = false;
+
+    el.classList.remove('cursor-grab');
+    el.classList.add('cursor-grabbing', 'select-none');
+  };
+
   const canManage = profile
     ? canManageBooks(profile.role) || profile.role === 'staff' || profile.role === 'hod' || profile.role === 'faculty'
     : false;
@@ -161,6 +202,46 @@ export function LabManualPage() {
 
   useEffect(() => {
     void loadManuals();
+  }, []);
+
+  /* ------------------------------------------------------------------------ */
+  /* LAB MANUAL TABLE SCROLL PANNING                                          */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    const onMove = (moveEvent: MouseEvent) => {
+      if (!isDragging.current) return;
+
+      const el = labManualScrollRef.current;
+      if (!el) return;
+
+      const deltaX = moveEvent.clientX - dragStartX.current;
+
+      if (!dragHasDragged.current && Math.abs(deltaX) <= 4) {
+        return;
+      }
+
+      dragHasDragged.current = true;
+      moveEvent.preventDefault();
+      el.scrollLeft = dragStartScrollLeft.current - deltaX;
+    };
+
+    const onUp = () => {
+      if (!isDragging.current) return;
+
+      const el = labManualScrollRef.current;
+      if (el) {
+        endDrag(el);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
   }, []);
 
   function updateField(
@@ -865,7 +946,16 @@ export function LabManualPage() {
       )}
 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+        <div
+          ref={labManualScrollRef}
+          onMouseDown={handleMouseDown}
+          onMouseLeave={(event) => {
+            if (isDragging.current) {
+              endDrag(event.currentTarget);
+            }
+          }}
+          className="overflow-x-auto cursor-grab"
+        >
           <table className="min-w-[2200px] w-full text-left text-sm">
             <thead className="bg-gray-50">
               <tr>
