@@ -958,7 +958,7 @@ export function MembersPage() {
                             {p.full_name || 'Unnamed User'}
                           </p>
 
-                          <p className="mt-0.5 text-xs text-gray-500">
+                          <p className="mt-0.5 text-xs text-ink-muted">
                             {p.email}
                           </p>
                         </td>
@@ -977,7 +977,7 @@ export function MembersPage() {
                           </Badge>
                         </td>
 
-                        <td className="px-5 py-4 text-gray-600">
+                        <td className="px-5 py-4 text-ink-muted">
                           {p.department ?? '—'}
                         </td>
 
@@ -1015,7 +1015,7 @@ export function MembersPage() {
                               </span>
                             </div>
                           ) : (
-                            <span className="text-gray-400">
+                            <span className="text-ink-muted">
                               Not a member
                             </span>
                           )}

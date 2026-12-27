@@ -351,7 +351,7 @@ export function FinesPage() {
                               type="button"
                               onClick={() => handleMarkAsPaid(fine)}
                               disabled={isPaying}
-                              className="transition-press inline-flex items-center gap-1.5 rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-semibold text-sidebar-text hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                              className="transition-press inline-flex items-center gap-1.5 min-h-[44px] rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-semibold text-sidebar-text hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {isPaying ? (
                                 <>
