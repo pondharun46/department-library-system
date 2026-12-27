@@ -26,3 +26,6 @@ dist-ssr
 playwright-report/
 test-results/
 project-snapshot.txt
+
+.agents/
+skills-lock.json
