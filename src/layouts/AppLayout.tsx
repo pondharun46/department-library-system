@@ -115,7 +115,7 @@ export function AppLayout({
       : 'dashboard';
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50">
+    <div className="flex h-screen overflow-hidden bg-surface-workspace">
       {/* Desktop sidebar */}
       <div className="hidden lg:block">
         <Sidebar
@@ -152,8 +152,8 @@ export function AppLayout({
           unreadNotificationCount={unreadNotificationCount}
         />
 
-        <main className="scrollbar-thin flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 lg:px-8">
+        <main className="scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
             {children}
           </div>
         </main>

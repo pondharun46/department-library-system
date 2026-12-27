@@ -7,7 +7,7 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 
 export function Card({ className, children, ...props }: CardProps) {
   return (
-    <div className={cn('card', className)} {...props}>
+    <div className={cn('card', 'bg-surface-ivory', className)} {...props}>
       {children}
     </div>
   );
@@ -26,8 +26,8 @@ export function CardHeader({ title, subtitle, action, className, ...props }: Car
       {...props}
     >
       <div>
-        <h3 className="text-base font-semibold text-primary-900">{title}</h3>
-        {subtitle && <p className="mt-0.5 text-sm text-gray-500">{subtitle}</p>}
+        <h3 className="text-base font-semibold text-ink-primary">{title}</h3>
+        {subtitle && <p className="mt-0.5 text-sm text-ink-secondary">{subtitle}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>

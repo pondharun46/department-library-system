@@ -708,13 +708,13 @@ export function ReportsPage() {
     <div className="space-y-6">
       {/* HEADER */}
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
             Reports
           </h1>
 
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-ink-secondary">
             Manage student project reports.
           </p>
         </div>
@@ -749,13 +749,13 @@ export function ReportsPage() {
       {/* SUCCESS MESSAGE */}
 
       {successMessage && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="flex items-center justify-between rounded-lg border border-status-available-text/25 bg-status-available-bg px-4 py-3 text-sm text-status-available-text">
           <span>{successMessage}</span>
 
           <button
             type="button"
             onClick={() => setSuccessMessage('')}
-            className="rounded-md p-1 hover:bg-emerald-100"
+            className="rounded-md p-1 hover:bg-status-available-bg/40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -765,13 +765,13 @@ export function ReportsPage() {
       {/* ERROR MESSAGE */}
 
       {formError && !showEditor && (
-        <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="flex items-center justify-between rounded-lg border border-status-overdue-text/25 bg-status-overdue-bg px-4 py-3 text-sm text-status-overdue-text">
           <span>{formError}</span>
 
           <button
             type="button"
             onClick={() => setFormError('')}
-            className="rounded-md p-1 hover:bg-red-100"
+            className="rounded-md p-1 hover:bg-status-overdue-bg/40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -789,11 +789,11 @@ export function ReportsPage() {
                 setSearch(event.target.value)
               }
               placeholder="Search report ID, register number, student, project..."
-              className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-slate-500"
+              className="input"
             />
 
             <select
-              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500"
+              className="input"
               value={typeFilter}
               onChange={(event) => setTypeFilter(event.target.value)}
               aria-label="Filter by project type"
@@ -805,7 +805,7 @@ export function ReportsPage() {
             </select>
 
             <select
-              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500"
+              className="input"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
               aria-label="Filter by status"
@@ -857,9 +857,9 @@ export function ReportsPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-[1900px] text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left">
+              <table className="w-full min-w-[1900px] text-left text-sm">
+                <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+                  <tr className="text-left">
                     <th className="px-4 py-3 font-medium">
                       S. No
                     </th>
@@ -918,17 +918,17 @@ export function ReportsPage() {
                     return (
                       <tr
                         key={report.id}
-                        className="border-b border-slate-100 last:border-0 hover:bg-slate-50"
+                        className="border-b border-line transition-surface last:border-0 hover:bg-surface-card"
                       >
-                        <td className="px-4 py-4">
+                        <td className="tabular-data px-4 py-4 text-ink-secondary">
                           {index + 1}
                         </td>
 
-                        <td className="px-4 py-4 font-medium text-slate-900">
+                        <td className="tabular-data px-4 py-4 font-mono text-xs font-semibold text-brand-primary">
                           {report.report_code}
                         </td>
 
-                        <td className="px-4 py-4">
+                        <td className="tabular-data px-4 py-4 text-ink-secondary">
                           {report.register_number}
                         </td>
 
@@ -946,7 +946,7 @@ export function ReportsPage() {
                           {report.supervisor_name}
                         </td>
 
-                        <td className="px-4 py-4">
+                        <td className="tabular-data px-4 py-4">
                           {report.report_date}
                         </td>
 
@@ -979,14 +979,14 @@ export function ReportsPage() {
                         <td className="px-4 py-4">
                           <div className="min-w-[320px] space-y-2">
                             {files.length === 0 ? (
-                              <span className="text-xs text-slate-400">
+                              <span className="text-xs text-ink-muted">
                                 No PDF attachments
                               </span>
                             ) : (
                               files.map((file, fileIndex) => (
                                 <div
                                   key={file.id}
-                                  className="rounded-lg border border-slate-200 bg-slate-50 p-2"
+                                  className="rounded-lg border border-line bg-surface-bone p-2"
                                 >
                                   <div className="flex items-center gap-2">
                                     <button
@@ -1001,7 +1001,7 @@ export function ReportsPage() {
                                         file.id
                                       }
                                       title={file.file_name}
-                                      className="min-w-0 flex-1 truncate text-left text-blue-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                                      className="min-w-0 flex-1 truncate text-left text-brand-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                       {openingFileId ===
                                       file.id
@@ -1022,7 +1022,7 @@ export function ReportsPage() {
                                           file.id
                                         }
                                         title="Delete PDF"
-                                        className="rounded-md p-1 text-red-500 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                        className="min-h-[44px] min-w-[44px] rounded-md p-1 text-status-overdue-text hover:bg-status-overdue-bg/40 disabled:cursor-not-allowed disabled:opacity-50"
                                       >
                                         {deletingFileId ===
                                         file.id ? (
@@ -1035,7 +1035,7 @@ export function ReportsPage() {
                                   </div>
 
                                   {canManage && (
-                                    <label className="mt-1 inline-block cursor-pointer text-xs font-medium text-slate-600 hover:text-blue-600">
+                                    <label className="mt-1 inline-block cursor-pointer text-xs font-medium text-ink-secondary hover:text-brand-primary">
                                       {replacingFileId ===
                                       file.id
                                         ? 'Replacing...'
@@ -1063,7 +1063,7 @@ export function ReportsPage() {
                             )}
 
                             {canManage && (
-                              <label className="inline-block cursor-pointer rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                              <label className="min-h-[44px] inline-block cursor-pointer rounded-md border border-line px-2 py-1 text-xs font-medium text-ink-primary hover:bg-surface-bone">
                                 {uploadingFileReportId ===
                                 report.id
                                   ? 'Uploading...'
@@ -1099,7 +1099,7 @@ export function ReportsPage() {
                               onClick={() =>
                                 openDetails(report)
                               }
-                              className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                              className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone hover:text-ink-primary"
                             >
                               <Eye className="h-4 w-4" />
                             </button>
@@ -1112,7 +1112,7 @@ export function ReportsPage() {
                                   onClick={() =>
                                     openEdit(report)
                                   }
-                                  className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                  className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone hover:text-ink-primary"
                                 >
                                   <Pencil className="h-4 w-4" />
                                 </button>
@@ -1125,7 +1125,7 @@ export function ReportsPage() {
                                   onClick={() =>
                                     void handleDelete(report)
                                   }
-                                  className="rounded-md p-2 text-red-500 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="min-h-[44px] min-w-[44px] rounded-md p-2 text-status-overdue-text hover:bg-status-overdue-bg/40 hover:text-status-overdue-text disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {deletingReportId === report.id
                                     ? <Spinner label="Deleting report…" />
@@ -1175,7 +1175,7 @@ export function ReportsPage() {
                 onClick={closeEditor}
                 disabled={saving}
                 aria-label="Close report editor"
-                className="rounded-md p-2 text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1186,7 +1186,7 @@ export function ReportsPage() {
               className="space-y-5 p-6"
             >
               {formError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <div className="rounded-lg border border-status-overdue-text/25 bg-status-overdue-bg px-4 py-3 text-sm text-status-overdue-text">
                   {formError}
                 </div>
               )}
@@ -1408,16 +1408,16 @@ export function ReportsPage() {
 
                 {/* PDF INFORMATION */}
 
-                <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 md:col-span-2">
+                <div className="rounded-lg border border-status-available-text/25 bg-status-available-bg p-4 md:col-span-2">
                   <div className="flex items-start gap-3">
-                    <FileText className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+                    <FileText className="mt-0.5 h-5 w-5 shrink-0 text-status-available-text" />
 
                     <div>
-                      <h3 className="text-sm font-semibold text-blue-900">
+                      <h3 className="text-sm font-semibold text-brand-primary">
                         PDF Attachments
                       </h3>
 
-                      <p className="mt-1 text-sm text-blue-800">
+                      <p className="mt-1 text-sm text-ink-secondary">
                         Save the report first. After saving,
                         you can upload multiple PDFs from the
                         PDF Attachments column in the report
@@ -1483,7 +1483,7 @@ export function ReportsPage() {
                 type="button"
                 onClick={closeDetails}
                 aria-label="Close report details"
-                className="rounded-md p-2 text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] rounded-md p-2 text-ink-secondary hover:bg-surface-bone"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1632,7 +1632,7 @@ export function ReportsPage() {
                             disabled={
                               openingFileId === file.id
                             }
-                            className="min-w-0 flex-1 truncate text-left text-blue-600 hover:underline disabled:opacity-50"
+                            className="min-w-0 flex-1 truncate text-left text-brand-primary hover:underline disabled:opacity-50"
                           >
                             {openingFileId === file.id
                               ? 'Opening...'

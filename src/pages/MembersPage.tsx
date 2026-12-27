@@ -639,13 +639,13 @@ export function MembersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-serif text-2xl font-semibold text-primary-900">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
             Members
           </h2>
 
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-ink-secondary">
             Manage users, library memberships, profiles, and account status.
           </p>
         </div>
@@ -753,7 +753,7 @@ export function MembersPage() {
       </Card>
 
       {selectedMemberIds.size > 0 && canManageAccountStatus && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-primary-50 border border-primary-100 rounded-lg">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-primary/20 bg-status-available-bg px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-primary-900">
               {selectedMemberIds.size} member{selectedMemberIds.size === 1 ? '' : 's'} selected
@@ -873,7 +873,7 @@ export function MembersPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1000px] text-left text-sm">
-                <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
+                <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                   <tr>
                     {!hideCheckboxColumn && (
                       <th className="px-2 py-3">
@@ -916,7 +916,7 @@ export function MembersPage() {
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-line bg-surface-elevated">
                   {profiles.map((p) => {
                     const changingStatus =
                       changingStatusProfileId === p.id;
@@ -927,7 +927,7 @@ export function MembersPage() {
                     return (
                       <tr
                         key={p.id}
-                        className="hover:bg-gray-50"
+                        className="transition-surface hover:bg-surface-card"
                       >
                         {!hideCheckboxColumn && (
                           <td className="px-2 py-4">
@@ -958,7 +958,7 @@ export function MembersPage() {
                             {p.full_name || 'Unnamed User'}
                           </p>
 
-                          <p className="mt-0.5 text-xs text-gray-500">
+                          <p className="mt-0.5 text-xs text-ink-muted">
                             {p.email}
                           </p>
                         </td>
@@ -977,7 +977,7 @@ export function MembersPage() {
                           </Badge>
                         </td>
 
-                        <td className="px-5 py-4 text-gray-600">
+                        <td className="px-5 py-4 text-ink-muted">
                           {p.department ?? '—'}
                         </td>
 
@@ -1010,12 +1010,12 @@ export function MembersPage() {
                                   : 'Inactive'}
                               </Badge>
 
-                              <span className="text-xs text-gray-500">
+                              <span className="tabular-data font-mono text-xs text-ink-secondary">
                                 {p.member.member_code}
                               </span>
                             </div>
                           ) : (
-                            <span className="text-gray-400">
+                            <span className="text-ink-muted">
                               Not a member
                             </span>
                           )}

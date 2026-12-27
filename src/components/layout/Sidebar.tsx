@@ -44,12 +44,12 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'flex h-full w-64 flex-col border-r border-gray-200 bg-white',
+        'flex h-full w-[260px] flex-col border-r border-brand-hover bg-sidebar-bg text-sidebar-text',
         className,
       )}
     >
-      <div className="flex h-16 items-center border-b border-gray-200 px-5">
-        <Logo />
+      <div className="flex h-16 items-center border-b border-white/10 px-5">
+        <Logo className="[&_div:first-child]:bg-sidebar-active [&_div:first-child]:text-brass [&_div:first-child]:ring-1 [&_div:first-child]:ring-white/10 [&_p:first-child]:text-sidebar-text [&_p:last-child]:text-sidebar-muted" />
       </div>
 
       <nav
@@ -75,27 +75,27 @@ export function Sidebar({
                       : undefined
                   }
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-150',
+                    'group relative flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-press focus-visible:ring-2 focus-visible:ring-surface-bone focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar-bg',
                     active
-                      ? 'bg-primary-50 text-primary-800'
-                      : 'text-gray-600 hover:bg-gray-50 hover:text-primary-800',
+                      ? 'bg-brand-forest font-semibold text-sidebar-text shadow-[inset_3px_0_0_#A5B5A0]'
+                      : 'text-sidebar-muted hover:bg-sidebar-active/70 hover:text-sidebar-text',
                   )}
                 >
                   <Icon
                     className={cn(
-                      'h-5 w-5 shrink-0',
+                      'h-5 w-5 shrink-0 transition-colors duration-150 ease-ui',
                       active
-                        ? 'text-primary-600'
-                        : 'text-gray-400',
+                        ? 'text-surface-bone'
+                        : 'text-sidebar-muted group-hover:text-sidebar-text',
                     )}
                   />
 
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
 
                   {item.id === 'notifications' &&
                     unreadNotificationCount > 0 && (
                       <span
-                        className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error-600 px-1 text-[11px] font-semibold text-white"
+                        className="tabular-data ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-bone px-1.5 text-[11px] font-semibold text-brand-primary"
                         aria-label={`${unreadNotificationCount} unread notifications`}
                       >
                         {unreadNotificationCount > 99
@@ -110,17 +110,17 @@ export function Sidebar({
         </ul>
       </nav>
 
-      <div className="border-t border-gray-200 p-4">
-        <div className="rounded-lg bg-primary-50 p-3">
-          <p className="text-xs font-medium text-primary-800">
+      <div className="border-t border-white/10 p-4">
+        <div className="rounded-card border border-white/10 bg-sidebar-active/70 p-3.5">
+          <p className="text-xs font-semibold text-sidebar-text">
             Library Hours
           </p>
 
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="tabular-data mt-1 text-xs text-sidebar-muted">
             Mon–Fri · 8:00 AM – 8:00 PM
           </p>
 
-          <p className="text-xs text-gray-500">
+          <p className="tabular-data text-xs text-sidebar-muted">
             Sat · 9:00 AM – 5:00 PM
           </p>
         </div>

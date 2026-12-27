@@ -10,12 +10,12 @@ interface BadgeProps {
 }
 
 const toneClasses: Record<Tone, string> = {
-  primary: 'bg-primary-50 text-primary-700 ring-primary-200',
-  success: 'bg-success-50 text-success-700 ring-success-200',
-  accent: 'bg-accent-50 text-accent-700 ring-accent-200',
-  error: 'bg-error-50 text-error-700 ring-error-200',
-  warning: 'bg-warning-50 text-warning-700 ring-warning-200',
-  neutral: 'bg-gray-100 text-gray-600 ring-gray-200',
+  primary: 'bg-status-issued-bg text-status-issued-text ring-status-issued-text/15',
+  success: 'bg-status-available-bg text-status-available-text ring-status-available-text/15',
+  accent: 'bg-status-reserved-bg text-status-reserved-text ring-status-reserved-text/15',
+  error: 'bg-status-overdue-bg text-status-overdue-text ring-status-overdue-text/15',
+  warning: 'bg-status-damaged-bg text-status-damaged-text ring-status-damaged-text/15',
+  neutral: 'bg-status-maintenance-bg text-status-maintenance-text ring-line',
 };
 
 export function Badge({ tone = 'neutral', children, className }: BadgeProps) {

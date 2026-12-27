@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -1279,6 +1279,10 @@ export function DashboardPage({
       1,
     );
 
+  const hasActivity =
+    data.issuedLastSixMonths.some((value) => value > 0) ||
+    data.returnedLastSixMonths.some((value) => value > 0);
+
   const totalResources =
     data.books +
     data.labManuals +
@@ -1384,11 +1388,11 @@ export function DashboardPage({
       label: 'Fines',
       value: data.fines,
       hint:
-        data.fineAmount > 0
-          ? `${formatCurrency(
-              data.fineAmount,
-            )} outstanding`
-          : 'No outstanding amount',
+        data.fineAmount > 0 ? (
+          <>
+            <span className="tabular-data">{formatCurrency(data.fineAmount)}</span> outstanding
+          </>
+        ) : 'No outstanding amount',
       icon: IndianRupee,
       tone: 'warning' as Tone,
       target:
@@ -1412,7 +1416,7 @@ export function DashboardPage({
   const viewCards: Array<{
     label: string;
     value: number;
-    hint: string;
+    hint: ReactNode;
     icon: typeof BookOpen;
     tone: Tone;
     target: ViewId;
@@ -1508,7 +1512,11 @@ export function DashboardPage({
                 return {
                   label: 'Fines',
                   value: data.myFinesCount,
-                  hint: data.myFineAmount > 0 ? `${formatCurrency(data.myFineAmount)} outstanding` : 'No outstanding amount',
+                  hint: data.myFineAmount > 0 ? (
+                    <>
+                      <span className="tabular-data">{formatCurrency(data.myFineAmount)}</span> outstanding
+                    </>
+                  ) : 'No outstanding amount',
                   icon: IndianRupee,
                   tone: 'warning' as Tone,
                   target: 'fines' as ViewId,
@@ -1522,7 +1530,7 @@ export function DashboardPage({
           .filter(Boolean) as unknown as Array<{
     label: string;
     value: number;
-    hint: string;
+    hint: ReactNode;
     icon: typeof BookOpen;
     tone: Tone;
     target: ViewId;
@@ -1654,7 +1662,11 @@ export function DashboardPage({
       {
         label: 'Fines',
         value: data.myFinesCount,
-        hint: data.myFineAmount > 0 ? `${formatCurrency(data.myFineAmount)} outstanding` : 'No outstanding amount',
+        hint: data.myFineAmount > 0 ? (
+          <>
+            <span className="tabular-data">{formatCurrency(data.myFineAmount)}</span> outstanding
+          </>
+        ) : 'No outstanding amount',
         icon: IndianRupee,
         tone: 'warning' as Tone,
         target: 'fines' as ViewId,
@@ -1673,18 +1685,19 @@ export function DashboardPage({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-line pb-5">
           <div>
-            <h2 className="font-serif text-3xl font-semibold text-primary-900">
+            <h2 className="font-serif text-2xl font-semibold tracking-tight text-brand-primary sm:text-3xl">
               {getGreeting()}, {greetingName}
             </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Department Library Management System · <span className="font-medium text-primary-700">{roleLabel}</span>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Department Library Management System ·{' '}
+              <span className="inline-flex items-center rounded-full bg-status-available-bg px-2 py-0.5 text-xs font-semibold text-brand-primary">{roleLabel}</span>
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-baseline gap-2">
             {lastUpdated && (
-              <span className="hidden text-xs text-gray-400 sm:inline">
+              <span className="tabular-data hidden text-xs text-gray-400 sm:inline">
                 Updated {formatRelativeTime(lastUpdated.toISOString())}
               </span>
             )}
@@ -1715,24 +1728,24 @@ export function DashboardPage({
                 type="button"
                 disabled={!card.enabled}
                 onClick={() => card.enabled && onNavigate(card.target)}
-                className={`rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition ${
+                className={`p-5 text-left ${
                   card.enabled
-                    ? 'hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md'
-                    : 'cursor-default'
+                    ? 'card-interactive'
+                    : 'card cursor-default'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-sm font-medium text-gray-500">{card.label}</p>
-                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                      {loading ? '—' : card.value}
+                    <p className="text-sm font-medium text-ink-secondary">{card.label}</p>
+                    <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-brand-primary">
+                      {loading ? <span className="text-slate-400">—</span> : card.value}
                     </p>
                   </div>
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-status-available-bg text-brand-primary">
                     <Icon className="h-5 w-5" />
                   </span>
                 </div>
-                <p className="mt-3 text-xs text-gray-400">{card.hint}</p>
+                <p className="mt-3 text-xs text-slate-400">{card.hint}</p>
               </button>
             );
           })}
@@ -1746,8 +1759,11 @@ export function DashboardPage({
               action={<AlertTriangle className="h-5 w-5 text-amber-500" />}
             />
             <CardBody>
-              <div className="space-y-3">
-                {data.staffAttention.map((item, index) => (
+              {data.staffAttention.every((item) => item.type === 'Healthy') ? (
+                <EmptyState text="All caught up." />
+              ) : (
+                <div className="space-y-3">
+                  {data.staffAttention.map((item, index) => (
                   <button
                     key={`${item.type}-${index}`}
                     type="button"
@@ -1757,7 +1773,7 @@ export function DashboardPage({
                       item.tone === 'success'
                         ? 'border-emerald-100 bg-emerald-50'
                         : item.tone === 'error'
-                          ? 'border-red-100 bg-red-50 hover:border-red-200'
+                          ? 'border-primary-200 bg-surface-bone hover:border-primary-300'
                           : 'border-amber-100 bg-amber-50 hover:border-amber-200'
                     }`}
                   >
@@ -1775,7 +1791,8 @@ export function DashboardPage({
                     </div>
                   </button>
                 ))}
-              </div>
+                </div>
+              )}
             </CardBody>
           </Card>
 
@@ -1802,8 +1819,10 @@ export function DashboardPage({
                     className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50"
                   >
                     <span className="font-medium text-primary-800">{item.label}</span>
-                    <span className="flex items-center gap-2 text-xs text-gray-400">
-                      {typeof item.count === 'number' && item.count > 0 ? item.count : ''}
+                    <span className="flex items-center gap-2 text-xs text-gray-400 tabular-data">
+                      {typeof item.count === 'number' && item.count > 0 ? (
+                        <span className="tabular-data">{item.count}</span>
+                      ) : ''}
                       <ChevronRight className="h-3.5 w-3.5" />
                     </span>
                   </button>
@@ -1822,25 +1841,25 @@ export function DashboardPage({
       {/* HEADER                                             */}
       {/* -------------------------------------------------- */}
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="font-serif text-3xl font-semibold text-primary-900">
+          <h2 className="font-serif text-2xl font-semibold tracking-tight text-brand-primary sm:text-3xl">
             {getGreeting()},{' '}
             {greetingName}
           </h2>
 
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-ink-secondary">
             Department Library
             Management System ·{' '}
-            <span className="font-medium text-primary-700">
+            <span className="inline-flex items-center rounded-full bg-status-available-bg px-2 py-0.5 text-xs font-semibold text-brand-primary">
               {roleLabel}
             </span>
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-baseline gap-2">
           {lastUpdated && (
-            <span className="hidden text-xs text-gray-400 sm:inline">
+            <span className="tabular-data hidden text-xs text-gray-400 sm:inline">
               Updated{' '}
               {formatRelativeTime(
                 lastUpdated.toISOString(),
@@ -1903,31 +1922,31 @@ export function DashboardPage({
                   card.target,
                 )
               }
-              className={`rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition ${
+              className={`p-5 text-left ${
                 card.enabled
-                  ? 'hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md'
-                  : 'cursor-default'
+                  ? 'card-interactive'
+                  : 'card cursor-default'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-gray-500">
+                  <p className="text-sm font-medium text-ink-secondary">
                     {card.label}
                   </p>
 
-                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                  <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-brand-primary">
                     {loading
                       ? '—'
                       : card.value}
                   </p>
                 </div>
 
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-status-available-bg text-brand-primary">
                   <Icon className="h-5 w-5" />
                 </span>
               </div>
 
-              <p className="mt-3 text-xs text-gray-400">
+              <p className="mt-3 text-xs text-slate-400">
                 {card.hint}
               </p>
             </button>
@@ -1953,7 +1972,7 @@ export function DashboardPage({
                     Book Titles
                   </p>
                   <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                    {loading ? '—' : data.books}
+                    {loading ? <span className="text-slate-400">—</span> : data.books}
                   </p>
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
@@ -1976,7 +1995,7 @@ export function DashboardPage({
                     Members
                   </p>
                   <p className="mt-2 font-serif text-3xl font-semibold text-success-700">
-                    {loading ? '—' : data.members}
+                    {loading ? <span className="text-slate-400">—</span> : data.members}
                   </p>
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-success-50 text-success-700">
@@ -1991,18 +2010,18 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('overdue-books')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-error-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-gray-500">
                     Overdue Books
                   </p>
-                  <p className="mt-2 font-serif text-3xl font-semibold text-error-700">
-                    {loading ? '—' : data.overdue}
+                  <p className="mt-2 font-serif text-3xl font-semibold text-brand-primary">
+                    {loading ? <span className="text-slate-400">—</span> : data.overdue}
                   </p>
                 </div>
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-error-50 text-error-700">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-surface-bone text-brand-primary">
                   <AlertTriangle className="h-5 w-5" />
                 </div>
               </div>
@@ -2026,7 +2045,7 @@ export function DashboardPage({
                     Book Titles
                   </p>
                   <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                    {loading ? '—' : data.books}
+                    {loading ? <span className="text-slate-400">—</span> : data.books}
                   </p>
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
@@ -2049,7 +2068,7 @@ export function DashboardPage({
                     Reservations
                   </p>
                   <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
-                    {loading ? '—' : data.reservations}
+                    {loading ? <span className="text-slate-400">—</span> : data.reservations}
                   </p>
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
@@ -2072,7 +2091,7 @@ export function DashboardPage({
                     My Loans
                   </p>
                   <p className="mt-2 font-serif text-3xl font-semibold text-accent-700">
-                    {loading ? '—' : data.issued}
+                    {loading ? <span className="text-slate-400">—</span> : data.issued}
                   </p>
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent-50 text-accent-700">
@@ -2100,12 +2119,12 @@ export function DashboardPage({
               action={
                 <div className="flex items-center gap-4 text-xs text-gray-500">
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-primary-600" />
+                    <span className="h-2.5 w-2.5 rounded-sm bg-brand-primary" />
                     Issued
                   </span>
 
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-accent-300" />
+                    <span className="h-2.5 w-2.5 rounded-sm bg-brass" />
                     Returned
                   </span>
                 </div>
@@ -2113,12 +2132,13 @@ export function DashboardPage({
             />
 
             <CardBody>
-              <div className="flex h-64 items-end gap-3 sm:gap-5">
-                {labels.map(
-                  (
-                    label,
-                    index,
-                  ) => {
+              {hasActivity ? (
+                <div className="flex h-64 items-end gap-3 sm:gap-5">
+                  {labels.map(
+                    (
+                      label,
+                      index,
+                    ) => {
                     const issued =
                       data
                         .issuedLastSixMonths[
@@ -2139,7 +2159,7 @@ export function DashboardPage({
                         <div className="flex w-full flex-1 items-end justify-center gap-1">
                           <div className="relative flex h-full w-1/2 max-w-8 items-end">
                             <div
-                              className="w-full rounded-t bg-primary-600 transition-all"
+                              className="w-full rounded-t bg-brand-primary"
                               style={{
                                 height: `${
                                   (issued /
@@ -2156,7 +2176,7 @@ export function DashboardPage({
 
                             {issued >
                               0 && (
-                              <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
+                              <span className="absolute -top-5 left-1/2 -translate-x-1/2 tabular-data text-[10px] text-gray-500">
                                 {issued}
                               </span>
                             )}
@@ -2164,7 +2184,7 @@ export function DashboardPage({
 
                           <div className="relative flex h-full w-1/2 max-w-8 items-end">
                             <div
-                              className="w-full rounded-t bg-accent-300 transition-all"
+                              className="w-full rounded-t bg-brass"
                               style={{
                                 height: `${
                                   (returned /
@@ -2181,7 +2201,7 @@ export function DashboardPage({
 
                             {returned >
                               0 && (
-                              <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-gray-500">
+                              <span className="absolute -top-5 left-1/2 -translate-x-1/2 tabular-data text-[10px] text-gray-500">
                                 {returned}
                               </span>
                             )}
@@ -2195,7 +2215,10 @@ export function DashboardPage({
                     );
                   },
                 )}
-              </div>
+                </div>
+              ) : (
+                <EmptyState text="No circulation activity yet." />
+              )}
             </CardBody>
           </Card>
         )}
@@ -2210,8 +2233,11 @@ export function DashboardPage({
           />
 
           <CardBody>
-            <div className="space-y-3">
-              {data.attention.map(
+            {data.attention.every((item) => item.type === 'Healthy') ? (
+              <EmptyState text="All caught up." />
+            ) : (
+              <div className="space-y-3">
+                {data.attention.map(
                 (
                   item,
                   index,
@@ -2234,7 +2260,7 @@ export function DashboardPage({
                         ? 'border-emerald-100 bg-emerald-50'
                         : item.tone ===
                             'error'
-                          ? 'border-red-100 bg-red-50 hover:border-red-200'
+                          ? 'border-primary-200 bg-surface-bone hover:border-primary-300'
                           : 'border-amber-100 bg-amber-50 hover:border-amber-200'
                     }`}
                   >
@@ -2263,7 +2289,8 @@ export function DashboardPage({
                   </button>
                 ),
               )}
-            </div>
+                </div>
+              )}
           </CardBody>
         </Card>
       </div>
@@ -2296,7 +2323,7 @@ export function DashboardPage({
                       }
                       className="flex items-center gap-3"
                     >
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-50 text-sm font-semibold text-primary-700">
+                      <span className="tabular-data flex h-8 w-8 items-center justify-center rounded-lg bg-primary-50 text-sm font-semibold text-primary-700">
                         {index + 1}
                       </span>
 
@@ -2326,7 +2353,7 @@ export function DashboardPage({
                         </div>
                       </div>
 
-                      <span className="text-xs font-medium text-gray-500">
+                      <span className="tabular-data text-xs font-medium text-gray-500">
                         {book.count}
                       </span>
                     </div>
@@ -2381,7 +2408,7 @@ export function DashboardPage({
                           {item.daysLeft ===
                           0
                             ? 'Today'
-                            : `${item.daysLeft}d`}
+                            : (<span className="tabular-data">{item.daysLeft}d</span>)}
                         </Badge>
                       </div>
                     </div>
@@ -2416,13 +2443,13 @@ export function DashboardPage({
                           action.target,
                         )
                       }
-                      className="group rounded-xl border border-gray-200 p-4 text-left transition hover:border-primary-300 hover:bg-primary-50"
+                      className="group rounded-xl border border-line bg-white p-4 text-left transition-surface hover:border-brand-primary/30 hover:bg-status-available-bg/50"
                     >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-100 text-primary-700 group-hover:bg-primary-700 group-hover:text-white">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-status-available-bg text-brand-primary transition-colors duration-150 ease-ui group-hover:bg-brand-primary group-hover:text-white">
                         <Icon className="h-4 w-4" />
                       </span>
 
-                      <span className="mt-3 block text-sm font-medium text-primary-800">
+                      <span className="mt-3 block text-sm font-semibold text-brand-primary">
                         {action.label}
                       </span>
                     </button>
@@ -2451,24 +2478,30 @@ export function DashboardPage({
                 ([label, value]) => (
                   <div
                     key={label}
-                    className="rounded-xl bg-gray-50 p-5"
+                    className="rounded-xl border border-line bg-surface-workspace p-5"
                   >
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm font-medium text-ink-secondary">
                       {label}
                     </p>
 
-                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-brand-primary">
                       {value}
                     </p>
 
                     <p className="mt-1 text-xs text-gray-400">
-                      {label ===
-                      'Books'
-                        ? `${data.available} copies currently available`
-                        : label ===
-                            'Lab Manuals'
-                          ? `${data.newManualsThisMonth} added this month`
-                          : `${data.newReportsThisMonth} added this month`}
+                      {label === 'Books' ? (
+                        <>
+                          <span className="tabular-data">{data.available}</span> copies currently available
+                        </>
+                      ) : label === 'Lab Manuals' ? (
+                        <>
+                          <span className="tabular-data">{data.newManualsThisMonth}</span> added this month
+                        </>
+                      ) : (
+                        <>
+                          <span className="tabular-data">{data.newReportsThisMonth}</span> added this month
+                        </>
+                      )}
                     </p>
                   </div>
                 ),
@@ -2640,7 +2673,7 @@ export function DashboardPage({
                       </p>
                     </div>
 
-                    <span className="shrink-0 text-xs text-gray-400">
+                    <span className="shrink-0 tabular-data text-xs text-gray-400">
                       {formatRelativeTime(
                         entry.timestamp,
                       )}
@@ -2708,12 +2741,12 @@ function MiniMetric({
   value: number;
 }) {
   return (
-    <div className="rounded-lg border border-gray-100 p-3">
-      <p className="text-xs text-gray-400">
+    <div className="rounded-xl border border-line bg-white p-3.5">
+      <p className="text-xs font-medium text-ink-secondary">
         {label}
       </p>
 
-      <p className="mt-1 text-lg font-semibold text-primary-900">
+      <p className="tabular-data mt-1 text-lg font-semibold text-brand-primary">
         {value}
       </p>
     </div>
@@ -2734,21 +2767,21 @@ function InsightCard({
   return (
     <Card>
       <CardBody>
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
+        <div className="flex items-start gap-3.5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-status-available-bg text-brand-primary">
             <Icon className="h-5 w-5" />
           </span>
 
           <div>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm font-medium text-ink-secondary">
               {title}
             </p>
 
-            <p className="mt-1 font-serif text-2xl font-semibold text-primary-900">
+            <p className="tabular-data mt-1 font-serif text-2xl font-semibold text-brand-primary">
               {value}
             </p>
 
-            <p className="mt-1 text-xs text-gray-400">
+            <p className="mt-1 text-xs text-slate-400">
               {detail}
             </p>
           </div>
@@ -2764,7 +2797,7 @@ function EmptyState({
   text: string;
 }) {
   return (
-    <div className="flex min-h-24 items-center justify-center text-center text-sm text-gray-400">
+    <div className="flex min-h-24 items-center justify-center rounded-xl border border-dashed border-line bg-surface-workspace/60 px-4 text-center text-sm text-slate-400">
       {text}
     </div>
   );
