@@ -751,12 +751,12 @@ const handleReturn = (loan: LoanWithDetails) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 border-b border-rit-surface-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
             Issue & Return
           </h2>
-          <p className="mt-1 text-sm text-rit-surface-body">
+          <p className="mt-1 text-sm text-ink-secondary">
             Handle book circulation — issue and return transactions.
           </p>
         </div>
@@ -775,13 +775,13 @@ const handleReturn = (loan: LoanWithDetails) => {
           onDismiss={() => setSuccess('')}
         />
       )}
-      <div className="flex gap-6 border-b border-rit-surface-border">
+      <div className="flex gap-6 border-b border-line">
         {!isStaff && (
           <button
             className={`pb-3 text-sm transition-colors duration-150 ease-ui border-b-2 ${
               activeTab === 'issue'
-                ? 'border-rit-navy font-semibold text-rit-navy'
-                : 'border-transparent font-medium text-rit-surface-body hover:text-rit-navy'
+                ? 'border-brand-primary font-semibold text-brand-primary'
+                : 'border-transparent font-medium text-ink-secondary hover:text-brand-primary'
             }`}
             onClick={() => setActiveTabState('issue')}
           >
@@ -791,8 +791,8 @@ const handleReturn = (loan: LoanWithDetails) => {
         <button
           className={`pb-3 text-sm transition-colors duration-150 ease-ui border-b-2 ${
             activeTab === 'return'
-              ? 'border-rit-navy font-semibold text-rit-navy'
-              : 'border-transparent font-medium text-rit-surface-body hover:text-rit-navy'
+              ? 'border-brand-primary font-semibold text-brand-primary'
+              : 'border-transparent font-medium text-ink-secondary hover:text-brand-primary'
           }`}
           onClick={() => setActiveTabState('return')}
         >
@@ -801,8 +801,8 @@ const handleReturn = (loan: LoanWithDetails) => {
         <button
           className={`pb-3 text-sm transition-colors duration-150 ease-ui border-b-2 ${
             activeTab === 'history'
-              ? 'border-rit-navy font-semibold text-rit-navy'
-              : 'border-transparent font-medium text-rit-surface-body hover:text-rit-navy'
+              ? 'border-brand-primary font-semibold text-brand-primary'
+              : 'border-transparent font-medium text-ink-secondary hover:text-brand-primary'
           }`}
           onClick={() => setActiveTabState('history')}
         >
@@ -928,7 +928,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                     </button>
                   </div>
                   {!isEligible && (
-                    <div className="flex items-center gap-2 text-sm text-error-700 bg-error-50 p-3 rounded-md">
+                    <div className="flex items-center gap-2 rounded-md border border-status-overdue-text/25 bg-status-overdue-bg p-3 text-sm text-status-overdue-text">
                       <AlertTriangle className="h-4 w-4" />
                       <span>
                         This member is not eligible to borrow more books.
@@ -1028,10 +1028,10 @@ const handleReturn = (loan: LoanWithDetails) => {
                       </div>
                       {selectedCopyHeldForAnotherMember &&
                         selectedCopyHold && (
-                          <div
-                            className="mt-3 flex items-center gap-2 rounded-md bg-warning-50 p-3 text-sm text-warning-700"
-                            role="status"
-                          >
+                            <div
+                              className="mt-3 flex items-center gap-2 rounded-md border border-status-reserved-text/25 bg-status-reserved-bg p-3 text-sm text-status-reserved-text"
+                              role="status"
+                            >
                             <AlertTriangle className="h-4 w-4 shrink-0" />
                             <span>
                               This copy is held for{' '}
@@ -1188,7 +1188,7 @@ const handleReturn = (loan: LoanWithDetails) => {
               <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[850px] text-left text-sm">
-                  <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
+                  <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                     <tr>
                       <th className="px-5 py-3">Book</th>
                       <th className="px-5 py-3">Member</th>
@@ -1201,7 +1201,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-rit-surface-border">
+                  <tbody className="divide-y divide-line bg-surface-elevated">
                     {paginatedActiveLoans.map((loan) => {
                       const todayDate = utcCalendarDate();
                       const isOverdue =
@@ -1210,7 +1210,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                       return (
                         <tr
                           key={loan.id}
-                          className="hover:bg-gray-50"
+                          className="transition-surface hover:bg-surface-card"
                         >
                           <td className="px-5 py-4">
                             <p className="font-medium text-primary-900">
@@ -1228,19 +1228,19 @@ const handleReturn = (loan: LoanWithDetails) => {
                               {loan.member.member_code}
                             </p>
                           </td>
-                          <td className="px-5 py-4 text-gray-600">
+                          <td className="tabular-data px-5 py-4 text-gray-600">
                             {loan.issued_at.slice(0, 10)}
                           </td>
                           <td
-                            className={`px-5 py-4 ${
+                            className={`tabular-data px-5 py-4 ${
                               isOverdue
-                                ? 'text-error-600 font-medium'
+                                ? 'text-status-overdue-text font-medium'
                                 : 'text-gray-600'
                             }`}
                           >
                             {loan.due_date.slice(0, 10)}
                             {isOverdue && (
-                              <p className="text-xs text-error-500 mt-1">
+                              <p className="text-xs text-status-overdue-text mt-1">
                                 Overdue by{' '}
                                 {calendarDaysBetween(
                                   loan.due_date.slice(0, 10),
@@ -1263,11 +1263,11 @@ const handleReturn = (loan: LoanWithDetails) => {
                                 : 'Active'}
                             </Badge>
                           </td>
-                          <td className="px-5 py-4">
+                          <td className="tabular-data px-5 py-4">
                             <span
                               className={
                                 isRenewalLimitReached(loan)
-                                  ? 'font-medium text-warning-700'
+                                  ? 'font-medium text-brand-secondary'
                                   : 'text-gray-600'
                               }
                             >
@@ -1277,7 +1277,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                                 : ''}
                             </span>
                             {isRenewalLimitReached(loan) && (
-                              <p className="mt-0.5 text-xs text-warning-600">
+                              <p className="mt-0.5 text-xs text-brand-secondary">
                                 Limit reached
                               </p>
                             )}
@@ -1447,7 +1447,7 @@ const handleReturn = (loan: LoanWithDetails) => {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[850px] text-left text-sm">
-                  <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
+                  <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                     <tr>
                       <th className="px-5 py-3">Book</th>
                       <th className="px-5 py-3">Member</th>
@@ -1458,9 +1458,9 @@ const handleReturn = (loan: LoanWithDetails) => {
                       <th className="px-5 py-3">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-rit-surface-border">
+                  <tbody className="divide-y divide-line bg-surface-elevated">
                     {filteredLoanHistory.map((loan) => (
-                      <tr key={loan.id} className="hover:bg-gray-50">
+                      <tr key={loan.id} className="transition-surface hover:bg-surface-card">
                         <td className="px-5 py-4">
                           <p className="font-medium text-primary-900">
                             {loan.book_copy.book.title}
@@ -1477,10 +1477,10 @@ const handleReturn = (loan: LoanWithDetails) => {
                             {loan.member.member_code}
                           </p>
                         </td>
-                        <td className="px-5 py-4 text-gray-600">
+                        <td className="tabular-data px-5 py-4 text-gray-600">
                           {loan.issued_at.slice(0, 10)}
                         </td>
-                        <td className="px-5 py-4 text-gray-600">
+                        <td className="tabular-data px-5 py-4 text-gray-600">
                           {loan.due_date.slice(0, 10)}
                         </td>
                         <td className="px-5 py-4 text-gray-600">
@@ -1488,7 +1488,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                             ? loan.returned_at.slice(0, 10)
                             : '—'}
                         </td>
-                        <td className="px-5 py-4 text-gray-600">
+                        <td className="tabular-data px-5 py-4 text-gray-600">
                           {loan.renewal_count}
                         </td>
                         <td className="px-5 py-4">
@@ -1536,7 +1536,7 @@ const handleReturn = (loan: LoanWithDetails) => {
         <button
           type="button"
           onClick={() => setRenewLoan(null)}
-          className="text-gray-400 hover:text-gray-600"
+          className="text-gray-400 hover:text-gray-600 min-h-[44px] min-w-[44px]"
           disabled={processing}
           aria-label="Close renewal dialog"
         >
@@ -1561,8 +1561,8 @@ const handleReturn = (loan: LoanWithDetails) => {
           <p
             className={`mt-1 rounded-lg px-3 py-2 text-sm ${
               isRenewalLimitReached(renewLoan)
-                ? 'bg-warning-50 font-medium text-warning-700'
-                : 'bg-gray-50 text-gray-700'
+    ? 'bg-surface-bone font-medium text-brand-secondary'
+    : 'bg-gray-50 text-gray-700'
             }`}
           >
             {renewLoan.renewal_count}
@@ -1575,7 +1575,7 @@ const handleReturn = (loan: LoanWithDetails) => {
 
         {isRenewalLimitReached(renewLoan) && (
           <div
-            className="flex items-center gap-2 rounded-md bg-warning-50 p-3 text-sm text-warning-700"
+            className="flex items-center gap-2 rounded-md border border-brand-primary/20 bg-surface-bone p-3 text-sm text-brand-secondary"
             role="status"
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -1721,7 +1721,7 @@ const handleReturn = (loan: LoanWithDetails) => {
               <button
                 type="button"
                 onClick={() => setReturnLoan(null)}
-                className="text-gray-400 hover:text-gray-600"
+                className="text-gray-400 hover:text-gray-600 min-h-[44px] min-w-[44px]"
                 disabled={processing}
                 aria-label="Close return dialog"
               >

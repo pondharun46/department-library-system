@@ -132,7 +132,7 @@ export function LoginPage() {
   return (
     <div className="flex min-h-screen">
       {/* Left — branding panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-rit-navy p-12 text-white lg:flex">
+      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-brand-primary p-12 text-sidebar-text lg:flex">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.06]"
           style={{
@@ -141,22 +141,22 @@ export function LoginPage() {
           }}
         />
         <div
-          className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-rit-orange/15 blur-3xl"
+          className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-brass/15 blur-3xl"
           aria-hidden="true"
         />
 
         <div className="relative">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-rit-navy-light ring-1 ring-white/15 text-rit-amber shadow-subtle">
+            <div className="flex h-11 w-11 items-center justify-center rounded-card bg-brand-secondary ring-1 ring-white/15 text-brass shadow-subtle">
               <Library className="h-6 w-6" />
             </div>
 
             <div>
-              <p className="font-serif text-xl font-semibold tracking-tight text-white">
+              <p className="font-serif text-xl font-normal tracking-tight text-sidebar-text">
                 Ramco Institute of Technology
               </p>
 
-              <p className="text-sm font-medium text-indigo-200/90">
+              <p className="text-sm font-medium text-sidebar-muted">
                 Department Library System
               </p>
             </div>
@@ -164,21 +164,21 @@ export function LoginPage() {
         </div>
 
         <div className="relative max-w-md">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-rit-amber ring-1 ring-white/15">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-sidebar-active px-3 py-1 text-xs font-medium text-brass ring-1 ring-white/15">
             Institutional Portal
           </span>
 
-          <h2 className="mt-4 font-serif text-3xl font-semibold leading-tight tracking-tight text-white">
+          <h2 className="mt-4 font-serif text-3xl font-normal leading-tight tracking-tight text-sidebar-text">
             Manage your library with clarity and control.
           </h2>
 
-          <p className="mt-4 text-sm leading-relaxed text-indigo-100/80">
+          <p className="mt-4 text-sm leading-relaxed text-sidebar-muted">
             Track books, members, circulation, and
             fines — all in one place. A modern system
             built for academic departments.
           </p>
 
-          <ul className="mt-8 space-y-3 text-sm text-indigo-100">
+          <ul className="mt-8 space-y-3 text-sm text-sidebar-text">
             {[
               'Real-time catalog and circulation',
               'Member management and history',
@@ -188,14 +188,14 @@ export function LoginPage() {
                 key={feature}
                 className="flex items-center gap-2.5"
               >
-                <ShieldCheck className="h-4 w-4 shrink-0 text-rit-amber" />
+                <ShieldCheck className="h-4 w-4 shrink-0 text-brass" />
                 {feature}
               </li>
             ))}
           </ul>
         </div>
 
-        <p className="relative text-xs text-indigo-200/70">
+        <p className="relative text-xs text-sidebar-muted">
           © {new Date().getFullYear()}{' '}
           Ramco Institute of Technology.
           All rights reserved.
@@ -203,33 +203,28 @@ export function LoginPage() {
       </div>
 
       {/* Right — form */}
-      <div className="relative flex w-full flex-col items-center justify-center bg-rit-surface-canvas px-6 py-12 lg:w-1/2">
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-rit-navy-tint/60 to-transparent"
-          aria-hidden="true"
-        />
-
-        <div className="relative w-full max-w-md rounded-xl border border-rit-surface-border bg-rit-surface-card p-7 shadow-elevated sm:p-8">
+      <div className="relative flex w-full flex-col items-center justify-center bg-surface-workspace px-6 py-12 lg:w-1/2">
+        <div className="relative w-full max-w-md rounded-card border border-line bg-surface-card p-7 shadow-elevated sm:p-8">
           {/* Mobile logo */}
           <div className="mb-7 flex justify-center lg:hidden">
             <Logo />
           </div>
 
           <div className="mb-6">
-            <p className="text-xs font-semibold uppercase tracking-wider text-rit-orange">
-              RIT Library Access
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand-secondary">
+              Department Library Access
             </p>
-            <h1 className="mt-1 font-serif text-2xl font-semibold text-rit-navy">
+            <h1 className="mt-1 font-serif text-3xl font-normal text-ink-primary">
               Welcome back
             </h1>
 
-            <p className="mt-1.5 text-sm text-rit-surface-body">
+            <p className="mt-1.5 text-sm text-ink-secondary">
               Sign in to access the library system.
             </p>
           </div>
 
           {displayError && (
-            <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700">
+            <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-status-overdue-text/25 bg-status-overdue-bg px-4 py-3 text-sm text-status-overdue-text">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
 
               <span>
@@ -255,7 +250,7 @@ export function LoginPage() {
               </label>
 
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
 
                 <input
                   id="email"
@@ -297,7 +292,7 @@ export function LoginPage() {
               {errors.email && (
                 <p
                   id="email-error"
-                  className="mt-1.5 text-xs text-error-600"
+                  className="mt-1.5 text-xs text-status-overdue-text"
                 >
                   {errors.email}
                 </p>
@@ -316,7 +311,7 @@ export function LoginPage() {
 
                 <button
                   type="button"
-                  className="text-xs font-medium text-rit-navy transition-colors duration-150 hover:text-rit-orange"
+                  className="text-xs font-medium text-brand-primary transition-colors duration-150 hover:text-brand-hover"
                   onClick={() => {
                     setFormError('');
                     clearError();
@@ -332,7 +327,7 @@ export function LoginPage() {
               </div>
 
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
 
                 <input
                   id="password"
@@ -385,7 +380,7 @@ export function LoginPage() {
                       (value) => !value,
                     )
                   }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition-colors duration-150 hover:text-rit-navy disabled:cursor-not-allowed disabled:opacity-50"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted transition-colors duration-150 hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50"
                   aria-label={
                     showPassword
                       ? 'Hide password'
@@ -403,21 +398,21 @@ export function LoginPage() {
               {errors.password && (
                 <p
                   id="password-error"
-                  className="mt-1.5 text-xs text-error-600"
+                  className="mt-1.5 text-xs text-status-overdue-text"
                 >
                   {errors.password}
                 </p>
               )}
 
-              <p className="mt-2 rounded-lg border border-rit-surface-border bg-rit-surface-canvas px-3 py-2 text-xs text-rit-surface-body">
+              <p className="mt-2 rounded-lg border border-line bg-surface-workspace/70 px-3 py-2 text-xs text-ink-secondary">
                 First-time sign-in: use your email and date of birth as{' '}
-                <span className="tabular-data font-semibold text-rit-navy">DDMMYYYY</span>.
+                <span className="tabular-data font-semibold text-ink-primary">DDMMYYYY</span>.
               </p>
             </div>
 
             {/* Remember me */}
             <div className="flex items-center justify-between">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-rit-surface-body">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-secondary">
                 <input
                   type="checkbox"
                   checked={remember}
@@ -427,7 +422,7 @@ export function LoginPage() {
                       event.target.checked,
                     )
                   }
-                  className="h-4 w-4 rounded border-slate-300 text-rit-navy focus:ring-rit-navy"
+                  className="h-4 w-4 rounded border-line-strong text-brand-primary focus:ring-brand-primary"
                 />
 
                 Remember me
@@ -438,7 +433,7 @@ export function LoginPage() {
               type="submit"
               size="lg"
               loading={loading}
-              className="w-full bg-rit-orange text-white hover:bg-rit-orange-hover active:bg-rit-orange-hover"
+              className="w-full"
             >
               {loading
                 ? 'Signing in…'
@@ -446,16 +441,16 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 border-t border-rit-surface-border pt-5 text-center">
-            <p className="text-sm font-medium text-rit-surface-heading">
+          <div className="mt-6 border-t border-line pt-5 text-center">
+            <p className="text-sm font-medium text-ink-primary">
               Accounts are created by the Administrator.
             </p>
 
-            <p className="mt-1 text-xs text-rit-surface-body">
+            <p className="mt-1 text-xs text-ink-secondary">
               Initial password is your DOB (<span className="tabular-data font-medium">DDMMYYYY</span>) unless changed by an Administrator.
             </p>
 
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-ink-secondary">
               Use your authorized college account to access the library system.
             </p>
           </div>

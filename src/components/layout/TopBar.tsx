@@ -75,28 +75,33 @@ export function TopBar({
     profile.role === 'admin';
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-rit-surface-border bg-white/95 px-4 backdrop-blur md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-surface-card/95 px-4 backdrop-blur sm:px-6 lg:px-8">
       {/* Mobile navigation */}
       <button
         type="button"
         onClick={onOpenMobileNav}
-        className="transition-press rounded-lg p-2 text-rit-surface-body hover:bg-rit-surface-canvas hover:text-rit-navy lg:hidden"
+        className="transition-press inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-ink-secondary hover:bg-surface-workspace hover:text-brand-primary lg:hidden"
         aria-label="Open navigation menu"
       >
         <Menu className="h-5 w-5" />
       </button>
 
       {/* Current page */}
-      <h1 className="font-serif text-lg font-semibold tracking-tight text-rit-navy">
-        {current.label}
-      </h1>
+      <div className="flex min-w-0 items-center gap-3">
+        <h1 className="truncate font-sans text-lg font-semibold tracking-tight text-ink-primary">
+          {current.label}
+        </h1>
+        <span className="hidden rounded-full border border-line bg-surface-ivory px-2.5 py-0.5 text-xs font-medium text-ink-secondary sm:inline-flex">
+          {roleLabel}
+        </span>
+      </div>
 
       {/* Notifications */}
       {canAccessView(profile.role, 'notifications') && (
         <button
           type="button"
           onClick={() => onNavigate('notifications')}
-          className="transition-press relative ml-auto rounded-lg p-2 text-rit-surface-body hover:bg-rit-surface-canvas hover:text-rit-navy"
+          className="transition-press relative ml-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-ink-secondary hover:bg-surface-workspace hover:text-brand-primary"
           aria-label={
             unreadNotificationCount > 0
               ? `Notifications, ${unreadNotificationCount} unread`
@@ -105,7 +110,7 @@ export function TopBar({
         >
           <Bell className="h-5 w-5" />
           {unreadNotificationCount > 0 && (
-            <span className="tabular-data absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rit-orange px-1 text-[11px] font-semibold text-white">
+            <span className="tabular-data absolute right-1 top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-bone px-1 text-[11px] font-semibold text-brand-primary ring-1 ring-line-strong">
               {unreadNotificationCount > 99
                 ? '99+'
                 : unreadNotificationCount}
@@ -123,28 +128,28 @@ export function TopBar({
               (value) => !value,
             )
           }
-          className="transition-press flex items-center gap-2.5 rounded-lg p-1.5 pr-2.5 hover:bg-rit-surface-canvas"
+          className="transition-press flex min-h-[44px] items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-surface-workspace"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-label="Open account menu"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-rit-navy text-xs font-semibold text-white">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-primary text-xs font-semibold text-sidebar-text">
             {initials}
           </span>
 
           <span className="hidden text-left md:block">
-            <span className="block text-sm font-medium leading-tight text-rit-surface-heading">
+            <span className="block text-sm font-medium leading-tight text-ink-primary">
               {profile.full_name}
             </span>
 
-            <span className="block text-xs leading-tight text-rit-surface-body">
+            <span className="block text-xs leading-tight text-ink-secondary">
               {roleLabel}
             </span>
           </span>
 
           <ChevronDown
             className={cn(
-              'hidden h-4 w-4 text-slate-400 transition-transform duration-150 ease-ui md:block',
+              'hidden h-4 w-4 text-ink-secondary transition-transform duration-150 ease-ui md:block',
               menuOpen &&
                 'rotate-180',
             )}
@@ -164,21 +169,21 @@ export function TopBar({
             <div
               role="menu"
               aria-label="Account menu"
-              className="absolute right-0 top-full z-20 mt-2 w-64 overflow-hidden rounded-xl border border-rit-surface-border bg-white shadow-elevated"
+              className="absolute right-0 top-full z-20 mt-2 w-64 overflow-hidden rounded-card border border-line bg-surface-elevated shadow-elevated"
             >
               {/* Account information */}
-              <div className="border-b border-rit-surface-border px-4 py-3">
+              <div className="border-b border-line px-4 py-3">
                 <div className="flex items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rit-navy text-xs font-semibold text-white">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-primary text-xs font-semibold text-sidebar-text">
                     {initials}
                   </span>
 
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-rit-surface-heading">
+                    <p className="truncate text-sm font-semibold text-ink-primary">
                       {profile.full_name}
                     </p>
 
-                    <p className="truncate text-xs text-rit-surface-body">
+                    <p className="truncate text-xs text-ink-secondary">
                       {profile.email}
                     </p>
                   </div>
@@ -189,8 +194,8 @@ export function TopBar({
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
                       isAdministrator
-                        ? 'bg-rit-navy-tint text-rit-navy'
-                        : 'border border-rit-surface-border bg-rit-surface-canvas text-rit-surface-body',
+                        ? 'bg-status-available-bg text-status-available-text'
+                        : 'border border-line bg-surface-card text-ink-secondary',
                     )}
                   >
                     {isAdministrator && (
@@ -202,10 +207,10 @@ export function TopBar({
 
                   <span
                     className={cn(
-                      'text-xs font-medium',
+                      'text-xs font-semibold',
                       profile.is_active
-                        ? 'text-success-600'
-                        : 'text-error-600',
+                        ? 'text-status-available-text'
+                        : 'text-status-reserved-text',
                     )}
                   >
                     {profile.is_active
@@ -223,7 +228,7 @@ export function TopBar({
                   setMenuOpen(false);
                   onLogout();
                 }}
-                className="transition-surface flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-rit-surface-body hover:bg-error-50 hover:text-error-700"
+                className="transition-surface flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-ink-secondary hover:bg-surface-bone hover:text-ink-primary"
               >
                 <LogOut className="h-4 w-4" />
                 Sign out

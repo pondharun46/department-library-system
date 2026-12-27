@@ -184,7 +184,7 @@ export function StudentDashboardPage({
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center rounded-xl border border-rit-surface-border bg-white shadow-card">
+      <div className="flex min-h-[60vh] items-center justify-center rounded-card border border-line bg-surface-card shadow-card">
         <Spinner label="Loading your library account…" />
       </div>
     );
@@ -200,17 +200,17 @@ export function StudentDashboardPage({
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rit-surface-border pb-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-line pb-5">
         <div>
-          <span className="inline-flex items-center rounded-full bg-rit-navy-tint px-2.5 py-0.5 text-xs font-semibold text-rit-navy">
+          <span className="inline-flex items-center rounded-full bg-status-available-bg px-2.5 py-0.5 text-xs font-semibold text-status-available-text">
             Student Portal
           </span>
 
-          <h2 className="mt-2 font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
+          <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink-primary">
             Welcome, {profile.full_name || 'Student'}
           </h2>
 
-          <p className="mt-1 text-sm text-rit-surface-body">
+          <p className="mt-1 text-sm text-ink-secondary">
             Manage your library account and track your borrowed books.
           </p>
         </div>
@@ -218,7 +218,7 @@ export function StudentDashboardPage({
         <button
           type="button"
           onClick={() => onNavigate('my-loans')}
-          className="btn-cta"
+          className="btn-primary"
         >
           <BookOpen className="h-4 w-4" />
           View My Loans
@@ -227,7 +227,7 @@ export function StudentDashboardPage({
 
       {/* Error */}
       {error && (
-        <div className="rounded-xl border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700">
+        <div className="rounded-card border border-status-overdue-text/25 bg-status-overdue-bg px-4 py-3 text-sm text-status-overdue-text">
           {error}
         </div>
       )}
@@ -243,20 +243,20 @@ export function StudentDashboardPage({
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-rit-surface-body">
+              <p className="text-sm font-medium text-ink-secondary">
                 Issued Books
               </p>
 
-              <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-rit-navy">
+              <p className="tabular-data mt-2 text-3xl font-semibold text-ink-primary">
                 {stats.issuedBooks}
               </p>
 
-              <p className="mt-2 text-xs font-semibold text-rit-orange group-hover:underline">
+              <p className="mt-2 text-xs font-semibold text-brand-primary group-hover:underline">
                 View My Loans →
               </p>
             </div>
 
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rit-navy-tint text-rit-navy">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-status-issued-bg text-status-issued-text">
               <BookOpen className="h-5 w-5" />
             </div>
           </div>
@@ -266,20 +266,20 @@ export function StudentDashboardPage({
         <div className="card p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-rit-surface-body">
+              <p className="text-sm font-medium text-ink-secondary">
                 Overdue Books
               </p>
 
-              <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-rit-navy">
+              <p className="tabular-data mt-2 text-3xl font-semibold text-ink-primary">
                 {stats.overdueBooks}
               </p>
 
-              <p className="mt-2 text-xs text-slate-400">
+              <p className="mt-2 text-xs text-ink-secondary">
                 {stats.overdueBooks > 0 ? 'Return promptly' : 'All loans on time'}
               </p>
             </div>
 
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rit-amber-tint text-rit-amber-dark">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-status-reserved-bg text-status-reserved-text">
               <CalendarDays className="h-5 w-5" />
             </div>
           </div>
@@ -289,20 +289,20 @@ export function StudentDashboardPage({
         <div className="card p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-rit-surface-body">
+              <p className="text-sm font-medium text-ink-secondary">
                 Outstanding Fine
               </p>
 
-              <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-rit-navy">
+              <p className="tabular-data mt-2 text-3xl font-semibold text-ink-primary">
                 ₹{stats.outstandingFine.toFixed(2)}
               </p>
 
-              <p className="mt-2 text-xs text-slate-400">
+              <p className="mt-2 text-xs text-ink-secondary">
                 {stats.outstandingFine > 0 ? 'Settle at library desk' : 'No dues pending'}
               </p>
             </div>
 
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rit-orange-tint text-rit-orange">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-status-overdue-bg text-status-overdue-text">
               <CircleDollarSign className="h-5 w-5" />
             </div>
           </div>
@@ -311,53 +311,53 @@ export function StudentDashboardPage({
 
       {/* Profile */}
       <section className="card p-6">
-        <div className="mb-5 flex items-center gap-2.5 border-b border-rit-surface-border pb-3.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rit-navy-tint text-rit-navy">
+        <div className="mb-5 flex items-center gap-2.5 border-b border-line pb-3.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-status-available-bg text-brand-primary">
             <User className="h-4 w-4" />
           </div>
 
-          <h3 className="font-serif text-lg font-semibold text-rit-navy">
+          <h3 className="text-lg font-semibold text-ink-primary">
             My Profile
           </h3>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
               Name
             </p>
 
-            <p className="mt-1 text-sm font-medium text-rit-surface-heading">
+            <p className="mt-1 text-sm font-medium text-ink-primary">
               {profile.full_name || '—'}
             </p>
           </div>
 
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
               College Email
             </p>
 
-            <p className="mt-1 break-all text-sm font-medium text-rit-surface-heading">
+            <p className="mt-1 break-all text-sm font-medium text-ink-primary">
               {profile.email}
             </p>
           </div>
 
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
               Register Number
             </p>
 
-            <p className="tabular-data mt-1 text-sm font-medium text-rit-surface-heading">
+            <p className="tabular-data mt-1 text-sm font-medium text-ink-primary">
               {profile.register_number || '—'}
             </p>
           </div>
 
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
               Department
             </p>
 
-            <p className="mt-1 text-sm font-medium text-rit-surface-heading">
+            <p className="mt-1 text-sm font-medium text-ink-primary">
               {profile.department || '—'}
             </p>
           </div>
@@ -366,23 +366,23 @@ export function StudentDashboardPage({
 
       {/* Membership */}
       <section className="card p-6">
-        <div className="mb-5 flex items-center gap-2.5 border-b border-rit-surface-border pb-3.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rit-navy-tint text-rit-navy">
+        <div className="mb-5 flex items-center gap-2.5 border-b border-line pb-3.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-status-available-bg text-brand-primary">
             <CalendarDays className="h-4 w-4" />
           </div>
 
-          <h3 className="font-serif text-lg font-semibold text-rit-navy">
+          <h3 className="text-lg font-semibold text-ink-primary">
             Library Membership
           </h3>
         </div>
 
         {!membership ? (
-          <div className="rounded-xl border border-amber-200 bg-rit-amber-tint/70 p-4">
-            <p className="text-sm font-semibold text-rit-amber-dark">
+          <div className="rounded-card border border-status-reserved-text/20 bg-status-reserved-bg p-4">
+            <p className="text-sm font-semibold text-status-reserved-text">
               No library membership assigned
             </p>
 
-            <p className="mt-1 text-sm text-amber-800">
+            <p className="mt-1 text-sm text-status-reserved-text">
               Your student account has been created, but a
               librarian must assign your library membership
               before you can borrow books.
@@ -391,45 +391,45 @@ export function StudentDashboardPage({
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                 Member ID
               </p>
 
-              <p className="tabular-data mt-1 text-sm font-semibold text-rit-navy">
+              <p className="tabular-data mt-1 text-sm font-semibold text-brand-primary">
                 {membership.member_code}
               </p>
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                 Membership Type
               </p>
 
-              <p className="mt-1 text-sm font-medium capitalize text-rit-surface-heading">
+              <p className="mt-1 text-sm font-medium capitalize text-ink-primary">
                 {membership.membership_type}
               </p>
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                 Borrowing Limit
               </p>
 
-              <p className="tabular-data mt-1 text-sm font-medium text-rit-surface-heading">
+              <p className="tabular-data mt-1 text-sm font-medium text-ink-primary">
                 {membership.max_books} books
               </p>
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                 Status
               </p>
 
               <span
                 className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                   membership.is_active
-                    ? 'bg-success-50 text-success-700'
-                    : 'bg-slate-100 text-slate-600'
+                    ? 'bg-status-available-bg text-status-available-text'
+                    : 'bg-status-maintenance-bg text-status-maintenance-text'
                 }`}
               >
                 {membership.is_active

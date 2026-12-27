@@ -188,13 +188,13 @@ export function FinesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rit-surface-border pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
             Fines
           </h2>
 
-          <p className="mt-1 text-sm text-rit-surface-body">
+          <p className="mt-1 text-sm text-ink-secondary">
             Track and collect overdue fines from members.
           </p>
         </div>
@@ -212,7 +212,7 @@ export function FinesPage() {
               <Spinner />
             </div>
           ) : error ? (
-            <div className="m-5 flex items-center gap-3 rounded-xl border border-error-200 bg-error-50 p-4 text-sm text-error-700">
+            <div className="m-5 flex items-center gap-3 rounded-card border border-status-overdue-text/25 bg-status-overdue-bg p-4 text-sm text-status-overdue-text">
               <AlertCircle className="h-5 w-5 shrink-0" />
               <span>{error}</span>
             </div>
@@ -225,7 +225,7 @@ export function FinesPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">
-                <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
+                <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                   <tr>
                     <th className="px-4 py-3">
                       Fine ID
@@ -261,7 +261,7 @@ export function FinesPage() {
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-rit-surface-border">
+                <tbody className="divide-y divide-line bg-surface-elevated">
                   {fines.map((fine) => {
                     const isPaid = fine.status === 'paid';
                     const isPaying = payingFineId === fine.id;
@@ -283,11 +283,11 @@ export function FinesPage() {
                     return (
                       <tr
                         key={fine.id}
-                        className="transition-surface hover:bg-rit-surface-canvas/80"
+                        className="transition-surface hover:bg-surface-card"
                       >
                         {/* Fine ID */}
                         <td
-                          className="tabular-data px-4 py-3.5 font-mono text-xs text-rit-surface-body"
+                          className="tabular-data px-4 py-3.5 font-mono text-xs text-ink-secondary"
                           title={fine.id}
                         >
                           {readableFineId}
@@ -295,7 +295,7 @@ export function FinesPage() {
 
                         {/* Member */}
                         <td
-                          className="px-4 py-3.5 text-xs font-medium text-rit-surface-heading"
+                          className="px-4 py-3.5 text-xs font-medium text-ink-primary"
                           title={memberName}
                         >
                           {memberName}
@@ -303,19 +303,19 @@ export function FinesPage() {
 
                         {/* Book / Loan */}
                         <td
-                          className="px-4 py-3.5 text-xs text-rit-surface-body"
+                          className="px-4 py-3.5 text-xs text-ink-secondary"
                           title={bookLoan}
                         >
                           {bookLoan}
                         </td>
 
                         {/* Fine Amount */}
-                        <td className="tabular-data px-4 py-3.5 font-semibold text-rit-navy">
+                        <td className="tabular-data px-4 py-3.5 font-semibold text-ink-primary">
                           ₹{Number(fine.amount).toFixed(2)}
                         </td>
 
                         {/* Reason */}
-                        <td className="px-4 py-3.5 text-rit-surface-body">
+                        <td className="px-4 py-3.5 text-ink-secondary">
                           {fine.reason}
                         </td>
 
@@ -324,8 +324,8 @@ export function FinesPage() {
                           <span
                             className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                               isPaid
-                                ? 'bg-success-50 text-success-700'
-                                : 'bg-rit-amber-tint text-rit-amber-dark'
+                                ? 'bg-status-available-bg text-status-available-text'
+                                : 'bg-status-reserved-bg text-status-reserved-text'
                             }`}
                           >
                             {isPaid ? 'Paid' : fine.status}
@@ -333,7 +333,7 @@ export function FinesPage() {
                         </td>
 
                         {/* Created Date */}
-                        <td className="tabular-data px-4 py-3.5 text-xs text-rit-surface-body">
+                        <td className="tabular-data px-4 py-3.5 text-xs text-ink-secondary">
                           {new Date(
                             fine.created_at
                           ).toLocaleDateString()}
@@ -342,7 +342,7 @@ export function FinesPage() {
                         {/* Action */}
                         <td className="px-4 py-3.5 text-right">
                           {isPaid ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-700">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-status-available-text">
                               <CheckCircle2 className="h-4 w-4" />
                               Paid
                             </span>
@@ -351,7 +351,7 @@ export function FinesPage() {
                               type="button"
                               onClick={() => handleMarkAsPaid(fine)}
                               disabled={isPaying}
-                              className="transition-press inline-flex items-center gap-1.5 rounded-lg bg-rit-orange px-3 py-1.5 text-xs font-semibold text-white hover:bg-rit-orange-hover disabled:cursor-not-allowed disabled:opacity-50"
+                              className="transition-press inline-flex items-center gap-1.5 rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-semibold text-sidebar-text hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {isPaying ? (
                                 <>
@@ -366,7 +366,7 @@ export function FinesPage() {
                               )}
                             </button>
                           ) : (
-                            <span className="text-xs font-medium text-slate-400">Pending</span>
+                            <span className="text-xs font-medium text-ink-secondary">Pending</span>
                           )}
                         </td>
                       </tr>

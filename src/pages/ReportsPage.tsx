@@ -708,13 +708,13 @@ export function ReportsPage() {
     <div className="space-y-6">
       {/* HEADER */}
 
-      <div className="flex flex-col gap-4 border-b border-rit-surface-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
             Reports
           </h1>
 
-          <p className="mt-1 text-sm text-rit-surface-body">
+          <p className="mt-1 text-sm text-ink-secondary">
             Manage student project reports.
           </p>
         </div>
@@ -858,7 +858,7 @@ export function ReportsPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-[1900px] text-sm">
-                <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
+                <thead className="sticky top-0 z-10 border-y border-line bg-surface-workspace text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                   <tr className="text-left">
                     <th className="px-4 py-3 font-medium">
                       S. No
@@ -918,17 +918,17 @@ export function ReportsPage() {
                     return (
                       <tr
                         key={report.id}
-                        className="border-b border-rit-surface-border transition-surface last:border-0 hover:bg-rit-surface-canvas/80"
+                        className="border-b border-line transition-surface last:border-0 hover:bg-surface-card"
                       >
-                        <td className="tabular-data px-4 py-4 text-rit-surface-body">
+                        <td className="tabular-data px-4 py-4 text-ink-secondary">
                           {index + 1}
                         </td>
 
-                        <td className="tabular-data px-4 py-4 font-mono text-xs font-semibold text-rit-navy">
+                        <td className="tabular-data px-4 py-4 font-mono text-xs font-semibold text-brand-primary">
                           {report.report_code}
                         </td>
 
-                        <td className="tabular-data px-4 py-4 text-rit-surface-body">
+                        <td className="tabular-data px-4 py-4 text-ink-secondary">
                           {report.register_number}
                         </td>
 
