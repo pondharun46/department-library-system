@@ -708,13 +708,13 @@ export function ReportsPage() {
     <div className="space-y-6">
       {/* HEADER */}
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-rit-surface-border pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
             Reports
           </h1>
 
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-rit-surface-body">
             Manage student project reports.
           </p>
         </div>
@@ -789,11 +789,11 @@ export function ReportsPage() {
                 setSearch(event.target.value)
               }
               placeholder="Search report ID, register number, student, project..."
-              className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-slate-500"
+              className="input"
             />
 
             <select
-              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500"
+              className="input"
               value={typeFilter}
               onChange={(event) => setTypeFilter(event.target.value)}
               aria-label="Filter by project type"
@@ -805,7 +805,7 @@ export function ReportsPage() {
             </select>
 
             <select
-              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500"
+              className="input"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
               aria-label="Filter by status"
@@ -858,8 +858,8 @@ export function ReportsPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-[1900px] text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left">
+                <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
+                  <tr className="text-left">
                     <th className="px-4 py-3 font-medium">
                       S. No
                     </th>
@@ -918,17 +918,17 @@ export function ReportsPage() {
                     return (
                       <tr
                         key={report.id}
-                        className="border-b border-slate-100 last:border-0 hover:bg-slate-50"
+                        className="border-b border-rit-surface-border transition-surface last:border-0 hover:bg-rit-surface-canvas/80"
                       >
-                        <td className="px-4 py-4">
+                        <td className="tabular-data px-4 py-4 text-rit-surface-body">
                           {index + 1}
                         </td>
 
-                        <td className="px-4 py-4 font-medium text-slate-900">
+                        <td className="tabular-data px-4 py-4 font-mono text-xs font-semibold text-rit-navy">
                           {report.report_code}
                         </td>
 
-                        <td className="px-4 py-4">
+                        <td className="tabular-data px-4 py-4 text-rit-surface-body">
                           {report.register_number}
                         </td>
 

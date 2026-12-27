@@ -398,13 +398,13 @@ export function BooksPage() {
     <div className="space-y-6">
 
       {/* PAGE HEADER */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-rit-surface-border pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-serif text-2xl font-semibold text-primary-900">
+          <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
             Books
           </h2>
 
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-rit-surface-body">
             Browse the library catalog and manage titles,
             authors, and physical copies.
           </p>
@@ -631,7 +631,7 @@ export function BooksPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1500px] text-left text-sm">
 
-                <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
+                <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
                   <tr>
                     <th className="px-5 py-3">
                       Book ID
@@ -683,26 +683,26 @@ export function BooksPage() {
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-rit-surface-border">
 
                   {catalogRows.map(
                     ({ book, copy }) => (
                       <tr
                         key={`${book.id}-${copy?.id ?? 'no-copy'}`}
-                        className="hover:bg-gray-50"
+                        className="transition-surface hover:bg-rit-surface-canvas/80"
                       >
 
-                        <td className="px-5 py-4 text-xs font-mono text-gray-500">
+                        <td className="tabular-data px-5 py-4 font-mono text-xs text-rit-surface-body">
                           {book.book_code}
                         </td>
 
                         <td className="px-5 py-4">
-                          <p className="font-medium text-primary-900">
+                          <p className="font-medium text-rit-navy">
                             {book.title}
                           </p>
                         </td>
 
-                        <td className="px-5 py-4 text-gray-600">
+                        <td className="tabular-data px-5 py-4 text-rit-surface-body">
                           {copy?.accession_number ??
                             'No physical copy'}
                         </td>

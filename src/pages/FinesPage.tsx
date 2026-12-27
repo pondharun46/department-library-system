@@ -188,27 +188,32 @@ export function FinesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-serif text-2xl font-semibold text-primary-900">
-          Fines
-        </h2>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rit-surface-border pb-5">
+        <div>
+          <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
+            Fines
+          </h2>
 
-        <p className="mt-1 text-sm text-gray-500">
-          Track and collect overdue fines from members.
-        </p>
+          <p className="mt-1 text-sm text-rit-surface-body">
+            Track and collect overdue fines from members.
+          </p>
+        </div>
       </div>
 
       <Card>
-        <CardHeader title="Fine Records" />
+        <CardHeader
+          title="Fine Records"
+          subtitle={`${fines.length} fine record${fines.length === 1 ? '' : 's'}`}
+        />
 
-        <CardBody>
+        <CardBody className="p-0">
           {loading ? (
             <div className="flex justify-center py-12">
               <Spinner />
             </div>
           ) : error ? (
-            <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              <AlertCircle className="h-5 w-5" />
+            <div className="m-5 flex items-center gap-3 rounded-xl border border-error-200 bg-error-50 p-4 text-sm text-error-700">
+              <AlertCircle className="h-5 w-5 shrink-0" />
               <span>{error}</span>
             </div>
           ) : fines.length === 0 ? (
@@ -219,44 +224,44 @@ export function FinesPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200">
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
+                  <tr>
+                    <th className="px-4 py-3">
                       Fine ID
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3">
                       Member
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3">
                       Book / Loan
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3">
                       Amount
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3">
                       Reason
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3">
                       Status
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3">
                       Created
                     </th>
 
-                    <th className="px-4 py-3 font-semibold text-gray-700">
+                    <th className="px-4 py-3 text-right">
                       Action
                     </th>
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody className="divide-y divide-rit-surface-border">
                   {fines.map((fine) => {
                     const isPaid = fine.status === 'paid';
                     const isPaying = payingFineId === fine.id;
@@ -278,11 +283,11 @@ export function FinesPage() {
                     return (
                       <tr
                         key={fine.id}
-                        className="border-b border-gray-100"
+                        className="transition-surface hover:bg-rit-surface-canvas/80"
                       >
                         {/* Fine ID */}
                         <td
-                          className="px-4 py-3 font-mono text-xs"
+                          className="tabular-data px-4 py-3.5 font-mono text-xs text-rit-surface-body"
                           title={fine.id}
                         >
                           {readableFineId}
@@ -290,7 +295,7 @@ export function FinesPage() {
 
                         {/* Member */}
                         <td
-                          className="px-4 py-3 text-xs"
+                          className="px-4 py-3.5 text-xs font-medium text-rit-surface-heading"
                           title={memberName}
                         >
                           {memberName}
@@ -298,29 +303,29 @@ export function FinesPage() {
 
                         {/* Book / Loan */}
                         <td
-                          className="px-4 py-3 text-xs"
+                          className="px-4 py-3.5 text-xs text-rit-surface-body"
                           title={bookLoan}
                         >
                           {bookLoan}
                         </td>
 
                         {/* Fine Amount */}
-                        <td className="px-4 py-3 font-medium">
+                        <td className="tabular-data px-4 py-3.5 font-semibold text-rit-navy">
                           ₹{Number(fine.amount).toFixed(2)}
                         </td>
 
                         {/* Reason */}
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3.5 text-rit-surface-body">
                           {fine.reason}
                         </td>
 
                         {/* Status */}
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3.5">
                           <span
-                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                               isPaid
-                                ? 'bg-green-100 text-green-700'
-                                : 'bg-yellow-100 text-yellow-700'
+                                ? 'bg-success-50 text-success-700'
+                                : 'bg-rit-amber-tint text-rit-amber-dark'
                             }`}
                           >
                             {isPaid ? 'Paid' : fine.status}
@@ -328,16 +333,16 @@ export function FinesPage() {
                         </td>
 
                         {/* Created Date */}
-                        <td className="px-4 py-3 text-gray-500">
+                        <td className="tabular-data px-4 py-3.5 text-xs text-rit-surface-body">
                           {new Date(
                             fine.created_at
                           ).toLocaleDateString()}
                         </td>
 
                         {/* Action */}
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3.5 text-right">
                           {isPaid ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-700">
                               <CheckCircle2 className="h-4 w-4" />
                               Paid
                             </span>
@@ -346,7 +351,7 @@ export function FinesPage() {
                               type="button"
                               onClick={() => handleMarkAsPaid(fine)}
                               disabled={isPaying}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-primary-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="transition-press inline-flex items-center gap-1.5 rounded-lg bg-rit-orange px-3 py-1.5 text-xs font-semibold text-white hover:bg-rit-orange-hover disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {isPaying ? (
                                 <>
@@ -361,7 +366,7 @@ export function FinesPage() {
                               )}
                             </button>
                           ) : (
-                            <span className="text-xs text-gray-400">Pending</span>
+                            <span className="text-xs font-medium text-slate-400">Pending</span>
                           )}
                         </td>
                       </tr>

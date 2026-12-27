@@ -751,12 +751,12 @@ const handleReturn = (loan: LoanWithDetails) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-rit-surface-border pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-serif text-2xl font-semibold text-primary-900">
+          <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
             Issue & Return
           </h2>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-rit-surface-body">
             Handle book circulation — issue and return transactions.
           </p>
         </div>
@@ -775,13 +775,13 @@ const handleReturn = (loan: LoanWithDetails) => {
           onDismiss={() => setSuccess('')}
         />
       )}
-      <div className="flex gap-4 border-b border-gray-200">
+      <div className="flex gap-6 border-b border-rit-surface-border">
         {!isStaff && (
           <button
-            className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+            className={`pb-3 text-sm transition-colors duration-150 ease-ui border-b-2 ${
               activeTab === 'issue'
-                ? 'border-primary-600 text-primary-700'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'border-rit-navy font-semibold text-rit-navy'
+                : 'border-transparent font-medium text-rit-surface-body hover:text-rit-navy'
             }`}
             onClick={() => setActiveTabState('issue')}
           >
@@ -789,20 +789,20 @@ const handleReturn = (loan: LoanWithDetails) => {
           </button>
         )}
         <button
-          className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+          className={`pb-3 text-sm transition-colors duration-150 ease-ui border-b-2 ${
             activeTab === 'return'
-              ? 'border-primary-600 text-primary-700'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
+              ? 'border-rit-navy font-semibold text-rit-navy'
+              : 'border-transparent font-medium text-rit-surface-body hover:text-rit-navy'
           }`}
           onClick={() => setActiveTabState('return')}
         >
           Return Book / Active Loans
         </button>
         <button
-          className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
+          className={`pb-3 text-sm transition-colors duration-150 ease-ui border-b-2 ${
             activeTab === 'history'
-              ? 'border-primary-600 text-primary-700'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
+              ? 'border-rit-navy font-semibold text-rit-navy'
+              : 'border-transparent font-medium text-rit-surface-body hover:text-rit-navy'
           }`}
           onClick={() => setActiveTabState('history')}
         >
@@ -1188,7 +1188,7 @@ const handleReturn = (loan: LoanWithDetails) => {
               <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[850px] text-left text-sm">
-                  <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
+                  <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
                     <tr>
                       <th className="px-5 py-3">Book</th>
                       <th className="px-5 py-3">Member</th>
@@ -1201,7 +1201,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-rit-surface-border">
                     {paginatedActiveLoans.map((loan) => {
                       const todayDate = utcCalendarDate();
                       const isOverdue =
@@ -1447,7 +1447,7 @@ const handleReturn = (loan: LoanWithDetails) => {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[850px] text-left text-sm">
-                  <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase text-gray-500">
+                  <thead className="sticky top-0 z-10 border-y border-rit-surface-border bg-rit-surface-canvas text-xs font-semibold uppercase tracking-wide text-rit-surface-body">
                     <tr>
                       <th className="px-5 py-3">Book</th>
                       <th className="px-5 py-3">Member</th>
@@ -1458,7 +1458,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                       <th className="px-5 py-3">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-rit-surface-border">
                     {filteredLoanHistory.map((loan) => (
                       <tr key={loan.id} className="hover:bg-gray-50">
                         <td className="px-5 py-4">
