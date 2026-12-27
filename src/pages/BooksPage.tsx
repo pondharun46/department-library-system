@@ -450,9 +450,7 @@ export function BooksPage() {
       )}
 
       {/* FILTERS */}
-      <Card>
-        <CardBody>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_11rem_11rem_11rem_auto]">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_11rem_11rem_11rem_auto]">
 
             <input
               className="input"
@@ -584,8 +582,6 @@ export function BooksPage() {
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
-        </CardBody>
-      </Card>
 
     {/* CATALOG */}
     <Card>

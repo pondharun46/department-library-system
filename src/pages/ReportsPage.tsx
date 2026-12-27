@@ -780,9 +780,7 @@ export function ReportsPage() {
 
       {/* SEARCH */}
 
-      <Card>
-        <CardBody>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]">
             <input
               value={search}
               onChange={(event) =>
@@ -828,8 +826,6 @@ export function ReportsPage() {
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
-        </CardBody>
-      </Card>
 
       {/* REPORT TABLE */}
 

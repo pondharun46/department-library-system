@@ -667,9 +667,7 @@ export function MembersPage() {
         />
       )}
 
-      <Card>
-        <CardBody>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_11rem_11rem_auto]">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_11rem_11rem_auto]">
             <input
               className="input"
               value={filters.query}
@@ -749,8 +747,6 @@ export function MembersPage() {
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
-        </CardBody>
-      </Card>
 
       {selectedMemberIds.size > 0 && canManageAccountStatus && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-primary/20 bg-status-available-bg px-4 py-3">
