@@ -115,7 +115,7 @@ export function AppLayout({
       : 'dashboard';
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50">
+    <div className="flex h-screen overflow-hidden bg-rit-surface-canvas">
       {/* Desktop sidebar */}
       <div className="hidden lg:block">
         <Sidebar

@@ -44,11 +44,11 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'flex h-full w-64 flex-col border-r border-gray-200 bg-white',
+        'flex h-full w-64 flex-col border-r border-rit-surface-border bg-white',
         className,
       )}
     >
-      <div className="flex h-16 items-center border-b border-gray-200 px-5">
+      <div className="flex h-16 items-center border-b border-rit-surface-border px-5">
         <Logo />
       </div>
 
@@ -75,27 +75,27 @@ export function Sidebar({
                       : undefined
                   }
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-150',
+                    'group relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-press',
                     active
-                      ? 'bg-primary-50 text-primary-800'
-                      : 'text-gray-600 hover:bg-gray-50 hover:text-primary-800',
+                      ? 'bg-rit-navy-tint font-semibold text-rit-navy shadow-[inset_3px_0_0_#1B2A59]'
+                      : 'text-rit-surface-body hover:bg-rit-surface-canvas hover:text-rit-navy',
                   )}
                 >
                   <Icon
                     className={cn(
-                      'h-5 w-5 shrink-0',
+                      'h-5 w-5 shrink-0 transition-colors duration-150 ease-ui',
                       active
-                        ? 'text-primary-600'
-                        : 'text-gray-400',
+                        ? 'text-rit-navy'
+                        : 'text-slate-400 group-hover:text-rit-navy',
                     )}
                   />
 
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
 
                   {item.id === 'notifications' &&
                     unreadNotificationCount > 0 && (
                       <span
-                        className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error-600 px-1 text-[11px] font-semibold text-white"
+                        className="tabular-data ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rit-orange px-1.5 text-[11px] font-semibold text-white"
                         aria-label={`${unreadNotificationCount} unread notifications`}
                       >
                         {unreadNotificationCount > 99
@@ -110,17 +110,17 @@ export function Sidebar({
         </ul>
       </nav>
 
-      <div className="border-t border-gray-200 p-4">
-        <div className="rounded-lg bg-primary-50 p-3">
-          <p className="text-xs font-medium text-primary-800">
+      <div className="border-t border-rit-surface-border p-4">
+        <div className="rounded-xl border border-rit-surface-border bg-rit-surface-canvas p-3.5">
+          <p className="text-xs font-semibold text-rit-navy">
             Library Hours
           </p>
 
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="tabular-data mt-1 text-xs text-rit-surface-body">
             Mon–Fri · 8:00 AM – 8:00 PM
           </p>
 
-          <p className="text-xs text-gray-500">
+          <p className="tabular-data text-xs text-rit-surface-body">
             Sat · 9:00 AM – 5:00 PM
           </p>
         </div>
