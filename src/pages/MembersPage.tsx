@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { useAuth } from '@/hooks/useAuth';
 import { downloadCsv, parseCsvLines } from '@/lib/csv';
 import { getRoleLabel, canManageMembership as canManageMembershipPermission } from '@/lib/permissions';
@@ -857,9 +858,7 @@ export function MembersPage() {
 
         <CardBody className="p-0">
           {loading ? (
-            <div className="flex min-h-64 items-center justify-center">
-              <Spinner label="Loading members…" />
-            </div>
+            <TableSkeleton rows={6} columns={6} />
           ) : profiles.length === 0 ? (
             <EmptyState
               icon={Users}

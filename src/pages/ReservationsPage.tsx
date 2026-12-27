@@ -10,9 +10,11 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { SlidingTabs } from '@/components/ui/SlidingTabs';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/useAuth';
 import {
   getAllReservations,
@@ -49,7 +51,7 @@ function isManagementRole(role: string) {
   return role === 'admin' || role === 'librarian';
 }
 
-function isViewerRole(role: string) {
+function isViewerRole() {
   return false;
 }
 
@@ -88,42 +90,15 @@ function ReservationPickupDetails({ r }: { r: ReservationWithDetails }) {
   return null;
 }
 
-// ── Feedback banner ───────────────────────────────────────────
-
-function Feedback({
-  tone,
-  message,
-  onDismiss,
-}: {
-  tone: 'success' | 'error';
-  message: string;
-  onDismiss: () => void;
-}) {
-  return (
-    <div
-      className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
-        tone === 'success'
-          ? 'border-success-200 bg-success-50 text-success-700'
-          : 'border-error-200 bg-error-50 text-error-700'
-      }`}
-      role="status"
-    >
-      <span>{message}</span>
-      <button type="button" onClick={onDismiss} aria-label="Dismiss">
-        <X className="h-4 w-4" />
-      </button>
-    </div>
-  );
-}
-
 // ── Main page ─────────────────────────────────────────────────
 
 export function ReservationsPage() {
   const { profile } = useAuth();
+  const toast = useToast();
   const role = profile?.role ?? 'student';
 
   const isManagement = isManagementRole(role);
-  const isViewer = isViewerRole(role); // hod: read-only full view
+  const isViewer = isViewerRole();
   const isStaff = role === 'staff';
   const isMember = role === 'student' || role === 'faculty';
   const isSelfService = isMember || role === 'hod'; // student, faculty, hod
@@ -135,8 +110,6 @@ export function ReservationsPage() {
 
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
 
   // Data
   const [reservations, setReservations] = useState<ReservationWithDetails[]>([]);
@@ -157,7 +130,6 @@ export function ReservationsPage() {
 
   const loadData = async () => {
     setLoading(true);
-    setError('');
     try {
       if (isSelfService) {
         const [myRes, booksData] = await Promise.all([getMyReservations(), getBooks()]);
@@ -175,7 +147,7 @@ export function ReservationsPage() {
         setMembers(membersData.filter((m) => m.member !== null));
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to load data');
+      toast.error(cause instanceof Error ? cause.message : 'Failed to load data');
     } finally {
       setLoading(false);
     }
@@ -242,13 +214,11 @@ export function ReservationsPage() {
     if (!selectedBook) return;
 
     setProcessing(true);
-    setError('');
-    setSuccess('');
 
     try {
       // For management and staff: selectedMember is optional — they must choose one
       if ((isManagement || isStaff) && !selectedMember?.member) {
-        setError('Select a member to reserve for.');
+        toast.error('Select a member to reserve for.');
         setProcessing(false);
         return;
       }
@@ -258,7 +228,7 @@ export function ReservationsPage() {
         isManagement || isStaff ? selectedMember?.member?.id : undefined
       );
 
-      setSuccess(
+      toast.success(
         isManagement || isStaff
           ? `Reservation created for ${selectedMember?.full_name} — ${selectedBook.title}.`
           : `You have reserved "${selectedBook.title}". We'll notify you when a copy is available.`
@@ -269,7 +239,7 @@ export function ReservationsPage() {
       setMemberSearch('');
       await loadData();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to create reservation');
+      toast.error(cause instanceof Error ? cause.message : 'Failed to create reservation');
     } finally {
       setProcessing(false);
     }
@@ -277,14 +247,12 @@ export function ReservationsPage() {
 
   const handleCancel = async (reservationId: string) => {
     setProcessing(true);
-    setError('');
-    setSuccess('');
     try {
       await cancelReservation(reservationId);
-      setSuccess('Reservation cancelled.');
+      toast.success('Reservation cancelled.');
       await loadData();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to cancel reservation');
+      toast.error(cause instanceof Error ? cause.message : 'Failed to cancel reservation');
     } finally {
       setProcessing(false);
     }
@@ -316,36 +284,19 @@ export function ReservationsPage() {
         </div>
       </div>
 
-      {/* Feedback */}
-      {error && <Feedback tone="error" message={error} onDismiss={() => setError('')} />}
-      {success && <Feedback tone="success" message={success} onDismiss={() => setSuccess('')} />}
-
       {/* Tab bar — management, staff, and viewer see Reservation Queue tab; management and staff also see New Reservation */}
       {(isManagement || isStaff || isViewer) && (
-        <div className="flex gap-4 border-b border-gray-200">
-          <button
-            className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
-              activeTab === 'queue'
-                ? 'border-primary-600 text-primary-700'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
-            onClick={() => setActiveTab('queue')}
-          >
-            Reservation Queue
-          </button>
-          {(isManagement || isStaff) && (
-            <button
-              className={`pb-3 text-sm font-medium transition-colors border-b-2 ${
-                activeTab === 'create'
-                  ? 'border-primary-600 text-primary-700'
-                  : 'border-transparent text-gray-500 hover:text-gray-700'
-              }`}
-              onClick={() => setActiveTab('create')}
-            >
-              New Reservation
-            </button>
-          )}
-        </div>
+        <SlidingTabs
+          tabs={[
+            { id: 'queue', label: 'Reservation Queue' },
+            ...((isManagement || isStaff)
+              ? [{ id: 'create', label: 'New Reservation' }]
+              : []),
+          ]}
+          activeId={activeTab}
+          onChange={(id) => setActiveTab(id as 'create' | 'queue')}
+          className="border-b border-gray-200"
+        />
       )}
 
       {/* ── Queue view (management queue tab, staff queue tab, or hod) ── */}

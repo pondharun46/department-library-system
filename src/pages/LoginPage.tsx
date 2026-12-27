@@ -1,10 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useState,
+  type FormEvent,
+} from 'react';
 import {
   Eye,
   EyeOff,
   Lock,
   Mail,
-  Library,
   AlertCircle,
   ShieldCheck,
 } from 'lucide-react';
@@ -43,6 +46,16 @@ export function LoginPage() {
 
   const [formError, setFormError] =
     useState('');
+
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const reduceMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function validate(): FormErrors {
     const next: FormErrors = {};
@@ -135,9 +148,9 @@ export function LoginPage() {
       <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-brand-primary p-12 text-sidebar-text lg:flex">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.06]"
+          aria-hidden="true"
           style={{
-            backgroundImage:
-              "url(\"data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-12V16h-2v6h-4v2h4v4h2v-4h4v-2h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
+            backgroundImage: `radial-gradient(circle at 50% 50%, rgba(255,255,255,0.16) 0%, transparent 60%), url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-12V16h-2v6h-4v2h4v4h2v-4h4v-2h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
           }}
         />
         <div
@@ -145,11 +158,13 @@ export function LoginPage() {
           aria-hidden="true"
         />
 
-        <div className="relative">
+        <div className="relative z-10">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-card bg-brand-secondary ring-1 ring-white/15 text-brass shadow-subtle">
-              <Library className="h-6 w-6" />
-            </div>
+            <img
+              src="https://www.ritrjpm.ac.in/ritlogo.png"
+              alt="RIT Logo"
+              className="h-12 w-12 shrink-0 rounded-md bg-white object-contain p-0.5"
+            />
 
             <div>
               <p className="font-serif text-xl font-normal tracking-tight text-sidebar-text">
@@ -157,32 +172,42 @@ export function LoginPage() {
               </p>
 
               <p className="text-sm font-medium text-sidebar-muted">
-                Department Library System
+                Department of Computer Science and Business Systems
               </p>
             </div>
           </div>
         </div>
 
-        <div className="relative max-w-md">
+        <div className="relative z-10 max-w-md">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-sidebar-active px-3 py-1 text-xs font-medium text-brass ring-1 ring-white/15">
-            Institutional Portal
+            CSBS Library Portal
           </span>
 
-          <h2 className="mt-4 font-serif text-3xl font-normal leading-tight tracking-tight text-sidebar-text">
-            Manage your library with clarity and control.
+          <h2
+            className="mt-4 font-serif text-3xl font-normal leading-tight tracking-tight text-sidebar-text"
+            style={{
+              opacity: reduceMotion || mounted ? 1 : 0,
+              transform:
+                reduceMotion || mounted
+                  ? 'translateY(0)'
+                  : 'translateY(6px)',
+              transition: reduceMotion
+                ? 'none'
+                : 'opacity 1.1s ease-out, transform 1.1s ease-out',
+            }}
+          >
+            CSBS books, lab manuals, and circulation — in one place.
           </h2>
 
           <p className="mt-4 text-sm leading-relaxed text-sidebar-muted">
-            Track books, members, circulation, and
-            fines — all in one place. A modern system
-            built for academic departments.
+            Built for Computer Science &amp; Business Systems students, faculty, and librarians at RIT, Rajapalayam.
           </p>
 
           <ul className="mt-8 space-y-3 text-sm text-sidebar-text">
             {[
-              'Real-time catalog and circulation',
-              'Member management and history',
-              'Overdue tracking and fine calculation',
+              'Books, lab manuals & project reports',
+              'Member borrowing history & reservations',
+              'Due-date tracking & fine records',
             ].map((feature) => (
               <li
                 key={feature}
@@ -195,10 +220,8 @@ export function LoginPage() {
           </ul>
         </div>
 
-        <p className="relative text-xs text-sidebar-muted">
-          © {new Date().getFullYear()}{' '}
-          Ramco Institute of Technology.
-          All rights reserved.
+        <p className="relative z-10 text-xs text-sidebar-muted">
+          © 2026 Ramco Institute of Technology · Mon–Sat, 9:00 AM – 4:30 PM.
         </p>
       </div>
 
@@ -212,7 +235,7 @@ export function LoginPage() {
 
           <div className="mb-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-brand-secondary">
-              Department Library Access
+              CSBS LIBRARY ACCESS
             </p>
             <h1 className="mt-1 font-serif text-3xl font-normal text-ink-primary">
               Welcome back

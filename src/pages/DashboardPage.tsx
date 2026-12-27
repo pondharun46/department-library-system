@@ -18,8 +18,11 @@ import {
 } from 'lucide-react';
 
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
+import { TiltCard } from '@/components/ui/TiltCard';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { NumberTicker } from '@/components/ui/NumberTicker';
+import { SpotlightCard } from '@/components/ui/SpotlightCard';
 import { formatRelativeTime } from '@/utils';
 import { canAccessView, getAllowedViews, getRoleLabel } from '@/lib/permissions';
 import { useAuth } from '@/hooks/useAuth';
@@ -1173,6 +1176,9 @@ export function DashboardPage({
   const [lastUpdated, setLastUpdated] =
     useState<Date | null>(null);
 
+  const [refreshKey, setRefreshKey] =
+    useState(0);
+
   const load =
     useCallback(async () => {
       setLoading(true);
@@ -1704,7 +1710,10 @@ export function DashboardPage({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => void load()}
+              onClick={() => {
+                setRefreshKey((key) => key + 1);
+                void load();
+              }}
               disabled={loading}
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -1728,7 +1737,7 @@ export function DashboardPage({
                 type="button"
                 disabled={!card.enabled}
                 onClick={() => card.enabled && onNavigate(card.target)}
-                className={`p-5 text-left ${
+                className={`p-5 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md ${
                   card.enabled
                     ? 'card-interactive'
                     : 'card cursor-default'
@@ -1769,7 +1778,7 @@ export function DashboardPage({
                     type="button"
                     onClick={() => item.target && onNavigate(item.target)}
                     disabled={!item.target}
-                    className={`w-full rounded-xl border p-4 text-left transition ${
+                    className={`w-full rounded-xl border p-4 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md ${
                       item.tone === 'success'
                         ? 'border-emerald-100 bg-emerald-50'
                         : item.tone === 'error'
@@ -1870,9 +1879,10 @@ export function DashboardPage({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() =>
-              void load()
-            }
+            onClick={() => {
+              setRefreshKey((key) => key + 1);
+              void load();
+            }}
             disabled={loading}
           >
             <RefreshCw
@@ -1909,47 +1919,75 @@ export function DashboardPage({
           const Icon =
             card.icon;
 
-          return (
-            <button
-              key={card.label}
-              type="button"
-              disabled={
-                !card.enabled
-              }
-              onClick={() =>
-                card.enabled &&
-                onNavigate(
-                  card.target,
-                )
-              }
-              className={`p-5 text-left ${
-                card.enabled
-                  ? 'card-interactive'
-                  : 'card cursor-default'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-ink-secondary">
-                    {card.label}
-                  </p>
+          const isKpiCard =
+            card.label === 'Book Titles' ||
+            card.label === 'Lab Manuals' ||
+            card.label === 'Project Reports' ||
+            card.label === 'Members' ||
+            card.label === 'Issued' ||
+            card.label === 'Overdue' ||
+            card.label === 'Reservations' ||
+            card.label === 'Fines' ||
+            card.label === 'Available';
 
-                  <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-brand-primary">
-                    {loading
-                      ? '—'
-                      : card.value}
-                  </p>
+          const renderValue = () => {
+            if (isKpiCard) {
+              return (
+                <NumberTicker
+                  key={`${refreshKey}-${card.label}`}
+                  value={card.value ?? 0}
+                  duration={300}
+                  className="tabular-data"
+                />
+              );
+            }
+
+            return card.value;
+          };
+
+          return (
+            <TiltCard maxTilt={14}>
+              <SpotlightCard>
+                <button
+                  key={card.label}
+                  type="button"
+                  disabled={
+                    !card.enabled
+                  }
+                  onClick={() =>
+                    card.enabled &&
+                    onNavigate(
+                      card.target,
+                    )
+                  }
+                  className={`p-5 text-left h-full w-full transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md ${
+                    card.enabled
+                      ? 'card-interactive'
+                      : 'card cursor-default'
+                  }`}
+                >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-ink-secondary">
+                      {card.label}
+                    </p>
+
+                    <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-brand-primary">
+                      {renderValue()}
+                    </p>
+                  </div>
+
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-status-available-bg text-brand-primary">
+                    <Icon className="h-5 w-5" />
+                  </span>
                 </div>
 
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-status-available-bg text-brand-primary">
-                  <Icon className="h-5 w-5" />
-                </span>
-              </div>
-
-              <p className="mt-3 text-xs text-slate-400">
-                {card.hint}
-              </p>
-            </button>
+                <p className="mt-3 text-xs text-slate-400">
+                  {card.hint}
+                </p>
+              </button>
+              </SpotlightCard>
+            </TiltCard>
           );
         })}
       </div>
@@ -1964,7 +2002,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('books')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition-all duration-200 ease-out"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1987,7 +2025,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('members')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-success-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-success-300 hover:shadow-md transition-all duration-200 ease-out"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2010,7 +2048,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('overdue-books')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition-all duration-200 ease-out"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2037,7 +2075,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('books')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition-all duration-200 ease-out"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2060,7 +2098,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('reservations')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md transition-all duration-200 ease-out"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2083,7 +2121,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('my-loans')}
-              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-accent-300 hover:shadow-md transition"
+              className="rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm hover:-translate-y-0.5 hover:border-accent-300 hover:shadow-md transition-all duration-200 ease-out"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2242,51 +2280,55 @@ export function DashboardPage({
                   item,
                   index,
                 ) => (
-                  <button
+                  <SpotlightCard
                     key={`${item.type}-${index}`}
-                    type="button"
-                    onClick={() =>
-                      item.target &&
-                      onNavigate(
-                        item.target,
-                      )
-                    }
-                    disabled={
-                      !item.target
-                    }
-                    className={`w-full rounded-xl border p-4 text-left transition ${
-                      item.tone ===
-                      'success'
-                        ? 'border-emerald-100 bg-emerald-50'
-                        : item.tone ===
-                            'error'
-                          ? 'border-primary-200 bg-surface-bone hover:border-primary-300'
-                          : 'border-amber-100 bg-amber-50 hover:border-amber-200'
-                    }`}
+                    spotlightColor="rgba(180, 130, 35, 0.12)"
                   >
-                    <div className="flex items-start gap-3">
-                      {item.tone ===
-                      'success' ? (
-                        <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
-                      ) : (
-                        <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600" />
-                      )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        item.target &&
+                        onNavigate(
+                          item.target,
+                        )
+                      }
+                      disabled={
+                        !item.target
+                      }
+                      className={`w-full rounded-xl border p-4 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md ${
+                        item.tone ===
+                        'success'
+                          ? 'border-emerald-100 bg-emerald-50'
+                          : item.tone ===
+                              'error'
+                            ? 'border-primary-200 bg-surface-bone hover:border-primary-300'
+                            : 'border-amber-100 bg-amber-50 hover:border-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        {item.tone ===
+                        'success' ? (
+                          <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                        ) : (
+                          <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600" />
+                        )}
 
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-primary-900">
-                          {item.title}
-                        </p>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-primary-900">
+                            {item.title}
+                          </p>
 
-                        <p className="mt-1 text-xs text-gray-500">
-                          {item.detail}
-                        </p>
+                          <p className="mt-1 text-xs text-gray-500">
+                            {item.detail}
+                          </p>
+                        </div>
+
+                        {item.target && (
+                          <ChevronRight className="h-4 w-4 text-gray-400" />
+                        )}
                       </div>
-
-                      {item.target && (
-                        <ChevronRight className="h-4 w-4 text-gray-400" />
-                      )}
-                    </div>
-                  </button>
+                    </button>
+                  </SpotlightCard>
                 ),
               )}
                 </div>
@@ -2443,7 +2485,7 @@ export function DashboardPage({
                           action.target,
                         )
                       }
-                      className="group rounded-xl border border-line bg-white p-4 text-left transition-surface hover:border-brand-primary/30 hover:bg-status-available-bg/50"
+                      className="group rounded-xl border border-line bg-white p-4 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md transition-surface hover:border-brand-primary/30 hover:bg-status-available-bg/50"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-status-available-bg text-brand-primary transition-colors duration-150 ease-ui group-hover:bg-brand-primary group-hover:text-white">
                         <Icon className="h-4 w-4" />

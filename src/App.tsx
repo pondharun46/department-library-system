@@ -70,7 +70,10 @@ const StudentDashboardPage = lazy(() =>
 );
 
 import { AppLayout } from '@/layouts/AppLayout';
+import { CommandPalette } from '@/components/ui/CommandPalette';
+import { ShortcutsModal } from '@/components/ui/ShortcutsModal';
 import { Spinner } from '@/components/ui/Spinner';
+import { ToastProvider } from '@/components/ui/Toast';
 
 import { useAuth } from '@/hooks/useAuth';
 
@@ -197,6 +200,8 @@ export default function App() {
   const [activeView, setActiveView] =
     useState<ViewId>('dashboard');
 
+  const [showShortcuts, setShowShortcuts] = useState(false);
+
   const pathname =
     window.location.pathname;
 
@@ -235,7 +240,43 @@ export default function App() {
   }, []);
 
   /* ---------------------------------------------------------------------- */
-  /* VIEW ACCESS                                                             */
+  /* KEYBOARD SHORTCUTS                                                     */
+  /* ---------------------------------------------------------------------- */
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target?.isContentEditable ||
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT';
+
+      if (isEditable) {
+        return;
+      }
+
+      if (event.key === '?') {
+        event.preventDefault();
+        setShowShortcuts((current) => !current);
+        return;
+      }
+
+      if (event.key === '/') {
+        event.preventDefault();
+        const searchInput = document.querySelector<HTMLInputElement>(
+          'input[type="search"], input[placeholder*="Search" i]',
+        );
+        searchInput?.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  /* ---------------------------------------------------------------------- */
+  /* VIEW ACCESS                                                            */
   /* ---------------------------------------------------------------------- */
 
   useEffect(() => {
@@ -476,47 +517,10 @@ export default function App() {
    * The student cannot access management-only modules because
    * canAccessView() is enforced by AppLayout as well.
    */
-  if (profile.role === 'student') {
-    const allowedNavItems =
-      getAllowedNavItems(profile.role);
-
-    return (
-      <AppLayout
-        activeView={activeView}
-        onNavigate={setActiveView}
-        onLogout={logout}
-        navItems={allowedNavItems}
-        profile={profile}
-        roleLabel={getRoleLabel(profile.role)}
-        roleDescription={getRoleDescription(
-          profile.role,
-        )}
-      >
-        <Suspense
-          fallback={
-            <div className="flex justify-center py-16">
-              <Spinner label="Loading…" />
-            </div>
-          }
-        >
-          {renderStudentView()}
-        </Suspense>
-      </AppLayout>
-    );
-  }
-
-  /* ---------------------------------------------------------------------- */
-  /* MANAGEMENT NAVIGATION                                                  */
-  /* ---------------------------------------------------------------------- */
-
   const allowedNavItems =
     getAllowedNavItems(profile.role);
 
-  /* ---------------------------------------------------------------------- */
-  /* MANAGEMENT APPLICATION LAYOUT                                          */
-  /* ---------------------------------------------------------------------- */
-
-  return (
+  const studentShell = (
     <AppLayout
       activeView={activeView}
       onNavigate={setActiveView}
@@ -524,9 +528,29 @@ export default function App() {
       navItems={allowedNavItems}
       profile={profile}
       roleLabel={getRoleLabel(profile.role)}
-      roleDescription={getRoleDescription(
-        profile.role,
-      )}
+      roleDescription={getRoleDescription(profile.role)}
+    >
+      <Suspense
+        fallback={
+          <div className="flex justify-center py-16">
+            <Spinner label="Loading…" />
+          </div>
+        }
+      >
+        {renderStudentView()}
+      </Suspense>
+    </AppLayout>
+  );
+
+  const managementShell = (
+    <AppLayout
+      activeView={activeView}
+      onNavigate={setActiveView}
+      onLogout={logout}
+      navItems={allowedNavItems}
+      profile={profile}
+      roleLabel={getRoleLabel(profile.role)}
+      roleDescription={getRoleDescription(profile.role)}
     >
       <Suspense
         fallback={
@@ -538,5 +562,21 @@ export default function App() {
         {renderManagementView()}
       </Suspense>
     </AppLayout>
+  );
+
+  return (
+    <>
+      <ToastProvider>
+        {profile.role === 'student' ? studentShell : managementShell}
+      </ToastProvider>
+      <CommandPalette
+        profile={profile}
+        onNavigate={setActiveView}
+      />
+      <ShortcutsModal
+        open={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
+      />
+    </>
   );
 }

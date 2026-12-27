@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import {
   BookOpen,
+  Copy,
   User as UserIcon,
   X,
   Search,
@@ -14,10 +15,11 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
-import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { useAuth } from '@/hooks/useAuth';
 import { useAccessibleModal } from '@/hooks/useAccessibleModal';
+import { useToast } from '@/components/ui/Toast';
 import { downloadCsv } from '@/lib/csv';
 import { createAuditLog } from '@/services/auditLogs';
 import { getMembers } from '@/services/members';
@@ -56,6 +58,7 @@ type ActiveLoansPageSize =
 
 export function IssueReturnPage() {
   const { profile: currentUser } = useAuth();
+  const toast = useToast();
   const isStaff = currentUser?.role === 'staff';
   const canRenew =
     currentUser?.role === 'admin' ||
@@ -240,6 +243,50 @@ const [renewDueDate, setRenewDueDate] =
     }
     return results.slice(0, 5);
   }, [books, copySearch]);
+
+  const handleCopyScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const value = copySearch.trim();
+    if (!value) return;
+    const q = value.toLowerCase();
+    let found: {
+      book: BookWithDetails;
+      copy: BookCopy;
+    } | null = null;
+    for (const book of books) {
+      if (
+        book.isbn?.toLowerCase() === q ||
+        book.book_code.toLowerCase() === q
+      ) {
+        const copy = book.copies.find(
+          (c) => c.status === 'available' || c.status === 'reserved'
+        );
+        if (copy) {
+          found = { book, copy };
+          break;
+        }
+      }
+      for (const copy of book.copies) {
+        if (
+          (copy.accession_number?.toLowerCase() === q ||
+            copy.barcode?.toLowerCase() === q) &&
+          (copy.status === 'available' || copy.status === 'reserved')
+        ) {
+          found = { book, copy };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (found) {
+      setSelectedCopy(found);
+      setCopySearch('');
+      toast.success(`Scanned "${found.book.title}" — copy ready to issue.`);
+    } else {
+      toast.error(`No matching book found for scan: ${value}`);
+    }
+  };
 
   const selectedCopyHold = selectedCopy
     ? heldReservationByCopyId.get(selectedCopy.copy.id) ?? null
@@ -728,9 +775,11 @@ const handleReturn = (loan: LoanWithDetails) => {
   };
   if (loading && members.length === 0) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner label="Loading circulation data..." />
-      </div>
+      <Card>
+        <CardBody className="p-0">
+          <TableSkeleton rows={6} columns={5} />
+        </CardBody>
+      </Card>
     );
   }
 
@@ -958,14 +1007,22 @@ const handleReturn = (loan: LoanWithDetails) => {
                       <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                         <Search className="h-4 w-4 text-gray-400" />
                       </div>
+                      <button
+                        type="button"
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-brand-primary"
+                        aria-label="Scan hint"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
                       <input
                         type="text"
-                        className="input pl-10"
-                        placeholder="Title, ISBN, Accession No..."
+                        className="input pl-10 pr-10"
+                        placeholder="Scan ISBN / Book ID or search..."
                         value={copySearch}
                         onChange={(e) =>
                           setCopySearch(e.target.value)
                         }
+                        onKeyDown={handleCopyScan}
                         disabled={!selectedMember || !isEligible}
                       />
                     </div>

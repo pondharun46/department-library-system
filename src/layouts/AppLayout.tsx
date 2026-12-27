@@ -31,6 +31,12 @@ interface AppLayoutProps {
   children: React.ReactNode;
 }
 
+/**
+ * Persisted desktop sidebar pin preference.
+ * When unpinned, the desktop sidebar starts as the slim rail and expands on hover.
+ */
+const SIDEBAR_PINNED_KEY = 'department-library:sidebar-pinned';
+
 export function AppLayout({
   activeView,
   onNavigate,
@@ -47,6 +53,36 @@ export function AppLayout({
 
   const [unreadNotificationCount, setUnreadNotificationCount] =
     useState(0);
+
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+
+  useEffect(() => {
+    let persisted: boolean | null = null;
+    try {
+      const raw = localStorage.getItem(SIDEBAR_PINNED_KEY);
+      persisted =
+        raw === 'true'
+          ? true
+          : raw === 'false'
+            ? false
+            : null;
+    } catch {
+      // localStorage unavailable or blocked: default to unpinned rail.
+    }
+
+    setSidebarPinned(persisted ?? false);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SIDEBAR_PINNED_KEY,
+        String(sidebarPinned),
+      );
+    } catch {
+      // Best-effort persistence only.
+    }
+  }, [sidebarPinned]);
 
   const refreshUnreadNotificationCount = useCallback(async () => {
     try {
@@ -122,6 +158,12 @@ export function AppLayout({
           activeView={safeActiveView}
           onNavigate={handleNavigate}
           navItems={allowedNavItems}
+          desktop
+          collapsed={!sidebarPinned}
+          pinned={sidebarPinned}
+          onTogglePinned={() =>
+            setSidebarPinned((prev) => !prev)
+          }
           unreadNotificationCount={unreadNotificationCount}
         />
       </div>
