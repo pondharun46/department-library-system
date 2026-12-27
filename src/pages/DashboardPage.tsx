@@ -1673,13 +1673,14 @@ export function DashboardPage({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rit-surface-border pb-5">
           <div>
-            <h2 className="font-serif text-3xl font-semibold text-primary-900">
+            <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
               {getGreeting()}, {greetingName}
             </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Department Library Management System · <span className="font-medium text-primary-700">{roleLabel}</span>
+            <p className="mt-1 text-sm text-rit-surface-body">
+              Department Library Management System ·{' '}
+              <span className="inline-flex items-center rounded-full bg-rit-navy-tint px-2 py-0.5 text-xs font-semibold text-rit-navy">{roleLabel}</span>
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1715,24 +1716,24 @@ export function DashboardPage({
                 type="button"
                 disabled={!card.enabled}
                 onClick={() => card.enabled && onNavigate(card.target)}
-                className={`rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition ${
+                className={`p-5 text-left ${
                   card.enabled
-                    ? 'hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md'
-                    : 'cursor-default'
+                    ? 'card-interactive'
+                    : 'card cursor-default'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-sm font-medium text-gray-500">{card.label}</p>
-                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    <p className="text-sm font-medium text-rit-surface-body">{card.label}</p>
+                    <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-rit-navy">
                       {loading ? '—' : card.value}
                     </p>
                   </div>
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rit-navy-tint text-rit-navy">
                     <Icon className="h-5 w-5" />
                   </span>
                 </div>
-                <p className="mt-3 text-xs text-gray-400">{card.hint}</p>
+                <p className="mt-3 text-xs text-slate-400">{card.hint}</p>
               </button>
             );
           })}
@@ -1822,17 +1823,17 @@ export function DashboardPage({
       {/* HEADER                                             */}
       {/* -------------------------------------------------- */}
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rit-surface-border pb-5">
         <div>
-          <h2 className="font-serif text-3xl font-semibold text-primary-900">
+          <h2 className="font-serif text-2xl font-semibold tracking-tight text-rit-navy sm:text-3xl">
             {getGreeting()},{' '}
             {greetingName}
           </h2>
 
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-rit-surface-body">
             Department Library
             Management System ·{' '}
-            <span className="font-medium text-primary-700">
+            <span className="inline-flex items-center rounded-full bg-rit-navy-tint px-2 py-0.5 text-xs font-semibold text-rit-navy">
               {roleLabel}
             </span>
           </p>
@@ -1903,31 +1904,31 @@ export function DashboardPage({
                   card.target,
                 )
               }
-              className={`rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition ${
+              className={`p-5 text-left ${
                 card.enabled
-                  ? 'hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md'
-                  : 'cursor-default'
+                  ? 'card-interactive'
+                  : 'card cursor-default'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-gray-500">
+                  <p className="text-sm font-medium text-rit-surface-body">
                     {card.label}
                   </p>
 
-                  <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                  <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-rit-navy">
                     {loading
                       ? '—'
                       : card.value}
                   </p>
                 </div>
 
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rit-navy-tint text-rit-navy">
                   <Icon className="h-5 w-5" />
                 </span>
               </div>
 
-              <p className="mt-3 text-xs text-gray-400">
+              <p className="mt-3 text-xs text-slate-400">
                 {card.hint}
               </p>
             </button>
@@ -2100,12 +2101,12 @@ export function DashboardPage({
               action={
                 <div className="flex items-center gap-4 text-xs text-gray-500">
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-primary-600" />
+                    <span className="h-2.5 w-2.5 rounded-sm bg-rit-navy" />
                     Issued
                   </span>
 
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-accent-300" />
+                    <span className="h-2.5 w-2.5 rounded-sm bg-rit-amber" />
                     Returned
                   </span>
                 </div>
@@ -2139,7 +2140,7 @@ export function DashboardPage({
                         <div className="flex w-full flex-1 items-end justify-center gap-1">
                           <div className="relative flex h-full w-1/2 max-w-8 items-end">
                             <div
-                              className="w-full rounded-t bg-primary-600 transition-all"
+                              className="w-full rounded-t bg-rit-navy"
                               style={{
                                 height: `${
                                   (issued /
@@ -2164,7 +2165,7 @@ export function DashboardPage({
 
                           <div className="relative flex h-full w-1/2 max-w-8 items-end">
                             <div
-                              className="w-full rounded-t bg-accent-300 transition-all"
+                              className="w-full rounded-t bg-rit-amber"
                               style={{
                                 height: `${
                                   (returned /
@@ -2416,13 +2417,13 @@ export function DashboardPage({
                           action.target,
                         )
                       }
-                      className="group rounded-xl border border-gray-200 p-4 text-left transition hover:border-primary-300 hover:bg-primary-50"
+                      className="group rounded-xl border border-rit-surface-border bg-white p-4 text-left transition-surface hover:border-rit-navy/30 hover:bg-rit-navy-tint/40"
                     >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-100 text-primary-700 group-hover:bg-primary-700 group-hover:text-white">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-rit-navy-tint text-rit-navy transition-colors duration-150 ease-ui group-hover:bg-rit-navy group-hover:text-white">
                         <Icon className="h-4 w-4" />
                       </span>
 
-                      <span className="mt-3 block text-sm font-medium text-primary-800">
+                      <span className="mt-3 block text-sm font-semibold text-rit-navy">
                         {action.label}
                       </span>
                     </button>
@@ -2451,13 +2452,13 @@ export function DashboardPage({
                 ([label, value]) => (
                   <div
                     key={label}
-                    className="rounded-xl bg-gray-50 p-5"
+                    className="rounded-xl border border-rit-surface-border bg-rit-surface-canvas p-5"
                   >
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm font-medium text-rit-surface-body">
                       {label}
                     </p>
 
-                    <p className="mt-2 font-serif text-3xl font-semibold text-primary-900">
+                    <p className="tabular-data mt-2 font-serif text-3xl font-semibold text-rit-navy">
                       {value}
                     </p>
 
@@ -2708,12 +2709,12 @@ function MiniMetric({
   value: number;
 }) {
   return (
-    <div className="rounded-lg border border-gray-100 p-3">
-      <p className="text-xs text-gray-400">
+    <div className="rounded-xl border border-rit-surface-border bg-white p-3.5">
+      <p className="text-xs font-medium text-rit-surface-body">
         {label}
       </p>
 
-      <p className="mt-1 text-lg font-semibold text-primary-900">
+      <p className="tabular-data mt-1 text-lg font-semibold text-rit-navy">
         {value}
       </p>
     </div>
@@ -2734,21 +2735,21 @@ function InsightCard({
   return (
     <Card>
       <CardBody>
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
+        <div className="flex items-start gap-3.5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rit-navy-tint text-rit-navy">
             <Icon className="h-5 w-5" />
           </span>
 
           <div>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm font-medium text-rit-surface-body">
               {title}
             </p>
 
-            <p className="mt-1 font-serif text-2xl font-semibold text-primary-900">
+            <p className="tabular-data mt-1 font-serif text-2xl font-semibold text-rit-navy">
               {value}
             </p>
 
-            <p className="mt-1 text-xs text-gray-400">
+            <p className="mt-1 text-xs text-slate-400">
               {detail}
             </p>
           </div>
@@ -2764,7 +2765,7 @@ function EmptyState({
   text: string;
 }) {
   return (
-    <div className="flex min-h-24 items-center justify-center text-center text-sm text-gray-400">
+    <div className="flex min-h-24 items-center justify-center rounded-xl border border-dashed border-rit-surface-border bg-rit-surface-canvas/60 px-4 text-center text-sm text-slate-400">
       {text}
     </div>
   );
