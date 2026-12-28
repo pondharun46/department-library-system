@@ -185,7 +185,8 @@ const [renewDueDate, setRenewDueDate] =
           m.full_name.toLowerCase().includes(q) ||
           m.email.toLowerCase().includes(q) ||
           m.member?.member_code.toLowerCase().includes(q) ||
-          m.register_number?.toLowerCase().includes(q)
+          m.register_number?.toLowerCase().includes(q) ||
+          m.roll_no?.toLowerCase().includes(q)
       )
       .slice(0, 5);
   }, [members, memberSearch]);
@@ -285,6 +286,27 @@ const [renewDueDate, setRenewDueDate] =
       toast.success(`Scanned "${found.book.title}" — copy ready to issue.`);
     } else {
       toast.error(`No matching book found for scan: ${value}`);
+    }
+  };
+
+  const handleMemberScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const value = memberSearch.trim();
+    if (!value) return;
+    const q = value.toLowerCase();
+    const exact = members.find(
+      (m) =>
+        (m.roll_no ?? '').trim().toLowerCase() === q ||
+        (m.register_number ?? '').trim().toLowerCase() === q ||
+        m.email.toLowerCase() === q,
+    );
+    if (exact) {
+      setSelectedMember(exact);
+      setMemberSearch('');
+      toast.success(`Selected ${exact.full_name}.`);
+    } else {
+      toast.error(`No matching student found for scan: ${value}`);
     }
   };
 
@@ -887,6 +909,7 @@ const handleReturn = (loan: LoanWithDetails) => {
                         onChange={(e) =>
                           setMemberSearch(e.target.value)
                         }
+                        onKeyDown={handleMemberScan}
                       />
                     </div>
                   </div>

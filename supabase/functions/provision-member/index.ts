@@ -16,6 +16,7 @@ interface ProvisionMemberInput {
   year?: number;
   section?: string;
   employeeId?: string;
+  rollNo?: string;
 }
 
 function parseDobToDdmmyyyy(raw: string): string | null {
@@ -166,6 +167,7 @@ export default {
       const registerNumber = input.registerNumber?.trim() ?? "";
       const section = input.section?.trim() ?? "";
       const employeeId = input.employeeId?.trim() ?? "";
+      const rollNo = input.rollNo?.trim().toUpperCase() ?? "";
       const year = input.year;
 
       if (!fullName) return errorResponse("Full name is required.");
@@ -276,6 +278,25 @@ export default {
 
         if (existingRegister) {
           return errorResponse("That register number is already in use.", 409);
+        }
+
+        if (rollNo) {
+          const { data: existingRollNo, error: rollNoLookupError } =
+            await ctx.supabaseAdmin
+              .from("profiles")
+              .select("id")
+              .eq("roll_no", rollNo)
+              .eq("role", "student")
+              .maybeSingle();
+
+          if (rollNoLookupError) {
+            console.error("Existing roll number lookup failed:", rollNoLookupError);
+            return errorResponse("Unable to verify whether the roll number is already in use.", 500);
+          }
+
+          if (existingRollNo) {
+            return errorResponse("That roll number is already in use.", 409);
+          }
         }
       } else {
         const { data: existingEmployee, error: employeeLookupError } =
@@ -411,6 +432,7 @@ export default {
           employee_id: role === "student" ? null : employeeId,
           year: role === "student" ? year : null,
           section: role === "student" ? section : null,
+          roll_no: role === "student" ? (rollNo || null) : null,
           is_active: true,
           provisioned_by_admin_id: callerId,
           provisioned_at: new Date().toISOString(),

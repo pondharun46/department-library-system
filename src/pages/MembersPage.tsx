@@ -75,6 +75,7 @@ interface BulkStudentRow {
   year: number | null;
   section: string;
   dateOfBirth: string;
+  rollNo: string;
   errors: string[];
 }
 
@@ -539,7 +540,8 @@ export function MembersPage() {
         p.department?.toLowerCase().includes(q) ||
         p.employee_id?.toLowerCase().includes(q) ||
         p.member?.member_code.toLowerCase().includes(q) ||
-        p.register_number?.toLowerCase().includes(q);
+        p.register_number?.toLowerCase().includes(q) ||
+        p.roll_no?.toLowerCase().includes(q);
 
       const matchesRole =
         !filters.role || p.role === filters.role;
@@ -585,6 +587,7 @@ export function MembersPage() {
         'Department',
         'Register Number',
         'Employee ID',
+        'Roll Number',
         'Year',
         'Section',
         'Phone',
@@ -603,6 +606,7 @@ export function MembersPage() {
         p.department,
         p.register_number,
         p.employee_id,
+        p.roll_no,
         p.year,
         p.section,
         p.phone,
@@ -956,6 +960,12 @@ export function MembersPage() {
                           <p className="mt-0.5 text-xs text-ink-muted">
                             {p.email}
                           </p>
+
+                          {p.roll_no && (
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                              Roll No. {p.roll_no}
+                            </p>
+                          )}
                         </td>
 
                         <td className="px-5 py-4">
@@ -1689,6 +1699,7 @@ function AddMemberEditor({
     year: '1',
     section: '',
     employeeId: '',
+    rollNo: '',
   });
 
   const isStudent = role === 'student';
@@ -1746,10 +1757,11 @@ function AddMemberEditor({
         dateOfBirth,
       };
 
-      if (isStudent) {
-        const registerNumber =
-          fields.registerNumber.trim();
-        const section = fields.section.trim();
+        if (isStudent) {
+          const registerNumber =
+            fields.registerNumber.trim();
+          const rollNo = fields.rollNo.trim().toUpperCase();
+          const section = fields.section.trim();
         const year = Number(fields.year);
 
         if (!registerNumber) {
@@ -1785,6 +1797,9 @@ function AddMemberEditor({
         input.registerNumber = registerNumber;
         input.year = year;
         input.section = section;
+        if (rollNo) {
+          input.rollNo = rollNo;
+        }
       } else {
         const employeeId =
           fields.employeeId.trim();
@@ -1938,6 +1953,20 @@ function AddMemberEditor({
               />
             </Field>
 
+            <Field label="Roll Number">
+              <input
+                className="input"
+                value={fields.rollNo}
+                onChange={(e) =>
+                  setField('rollNo', e.target.value.toUpperCase())
+                }
+                placeholder="e.g., 24CB043"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Optional college ID card barcode. Stored uppercase.
+              </p>
+            </Field>
+
             <Field label="Year *">
               <select
                 className="input"
@@ -2035,6 +2064,7 @@ interface BulkTrackedRowResult {
   fullName: string;
   email: string;
   registerNumber: string;
+  rollNo: string;
   outcome: BulkRowOutcome;
   invitationLink?: string;
   cleanupWarning?: string;
@@ -2188,6 +2218,11 @@ function BulkImportStudentsEditor({
           .map((profile) => profile.register_number?.trim() ?? '')
           .filter(Boolean),
       );
+      const existingRollNos = new Set(
+        existingProfiles
+          .map((profile) => profile.roll_no?.trim().toUpperCase() ?? '')
+          .filter(Boolean),
+      );
       const existingMemberCodes = new Set(
         existingProfiles
           .map((profile) => profile.member?.member_code?.trim() ?? '')
@@ -2209,6 +2244,7 @@ function BulkImportStudentsEditor({
         const additionalErrors: string[] = [];
         const normalizedEmail = row.email.trim().toLowerCase();
         const normalizedRegisterNumber = row.registerNumber.trim();
+        const normalizedRollNo = (row.rollNo ?? '').trim().toUpperCase();
 
         if (existingEmails.has(normalizedEmail)) {
           additionalErrors.push(
@@ -2218,6 +2254,11 @@ function BulkImportStudentsEditor({
         if (existingRegisterNumbers.has(normalizedRegisterNumber)) {
           additionalErrors.push(
             'This register number already exists in the Members directory.',
+          );
+        }
+        if (normalizedRollNo && existingRollNos.has(normalizedRollNo)) {
+          additionalErrors.push(
+            'This roll number already exists in the Members directory.',
           );
         }
         if (existingMemberCodes.has(normalizedRegisterNumber)) {
@@ -2288,6 +2329,7 @@ function BulkImportStudentsEditor({
         fullName: row.fullName,
         email: row.email,
         registerNumber: row.registerNumber,
+        rollNo: row.rollNo,
         outcome: 'not_submitted',
         message: 'Not yet submitted.',
       },
@@ -2323,6 +2365,7 @@ function BulkImportStudentsEditor({
           year: row.year as number,
           section: row.section,
           dateOfBirth: row.dateOfBirth,
+          rollNo: row.rollNo,
         }));
 
         try {
@@ -2361,6 +2404,7 @@ function BulkImportStudentsEditor({
                 fullName: sourceRow.fullName,
                 email: sourceRow.email,
                 registerNumber: sourceRow.registerNumber,
+                rollNo: sourceRow.rollNo,
                 outcome: 'created',
                 invitationLink: serverRow.invitationLink,
                 message:
@@ -2372,6 +2416,7 @@ function BulkImportStudentsEditor({
                 fullName: sourceRow.fullName,
                 email: sourceRow.email,
                 registerNumber: sourceRow.registerNumber,
+                rollNo: sourceRow.rollNo,
                 outcome: 'failed_cleanup_warning',
                 cleanupWarning: serverRow.cleanupWarning,
                 message:
@@ -2385,6 +2430,7 @@ function BulkImportStudentsEditor({
                 fullName: sourceRow.fullName,
                 email: sourceRow.email,
                 registerNumber: sourceRow.registerNumber,
+                rollNo: sourceRow.rollNo,
                 outcome: 'failed_rolled_back',
                 message:
                   serverRow.error ??
@@ -2417,12 +2463,13 @@ function BulkImportStudentsEditor({
             const resultIndex = resultIndexByRow.get(sourceRow.rowNumber);
             if (resultIndex === undefined) return;
 
-            workingResults[resultIndex] = {
-              rowNumber: sourceRow.rowNumber,
-              fullName: sourceRow.fullName,
-              email: sourceRow.email,
-              registerNumber: sourceRow.registerNumber,
-              outcome: failureOutcome,
+              workingResults[resultIndex] = {
+                rowNumber: sourceRow.rowNumber,
+                fullName: sourceRow.fullName,
+                email: sourceRow.email,
+                registerNumber: sourceRow.registerNumber,
+                rollNo: sourceRow.rollNo,
+                outcome: failureOutcome,
               message: !wasSubmitted
                 ? `Not submitted: ${failureMessage}`
                 : isUncertain
@@ -2688,12 +2735,19 @@ function BulkImportStudentsEditor({
                     {header}
                   </span>
                 ))}
+                <span className="rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-500">
+                  Roll Number (optional)
+                </span>
               </div>
 
               <p className="mt-3 text-xs text-gray-500">
                 Example:
                 <span className="ml-1 font-mono">
                   Full Name,College Email,Register Number,Department,Year,Section,Date of Birth
+                </span>
+                {' '}
+                <span className="ml-1 text-xs text-gray-400">
+                  Roll Number is optional
                 </span>
               </p>
             </div>
@@ -2736,6 +2790,7 @@ function BulkImportStudentsEditor({
                         <th className="px-4 py-3">
                           Register Number
                         </th>
+                        <th className="px-4 py-3">Roll Number</th>
                         <th className="px-4 py-3">Department</th>
                         <th className="px-4 py-3">Year</th>
                         <th className="px-4 py-3">Section</th>
@@ -2768,6 +2823,10 @@ function BulkImportStudentsEditor({
 
                           <td className="px-4 py-3 text-gray-600">
                             {row.registerNumber || '—'}
+                          </td>
+
+                          <td className="px-4 py-3 text-gray-600">
+                            {row.rollNo || '—'}
                           </td>
 
                           <td className="px-4 py-3 text-gray-600">
@@ -2863,6 +2922,7 @@ function BulkImportStudentsEditor({
                   <th className="px-4 py-3">Row</th>
                   <th className="px-4 py-3">Student</th>
                   <th className="px-4 py-3">Register Number</th>
+                  <th className="px-4 py-3">Roll Number</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Details</th>
                 </tr>
@@ -2889,6 +2949,10 @@ function BulkImportStudentsEditor({
 
                       <td className="px-4 py-3 text-gray-600">
                         {result.registerNumber || '—'}
+                      </td>
+
+                      <td className="px-4 py-3 text-gray-600">
+                        {result.rollNo || '—'}
                       </td>
 
                       <td className="px-4 py-3">
@@ -3093,6 +3157,9 @@ function parseStudentCsv(
       return index;
     });
 
+  const rollNumberIndex =
+    normalizedHeaders.indexOf('roll number');
+
   const [
     fullNameIndex,
     emailIndex,
@@ -3105,6 +3172,7 @@ function parseStudentCsv(
 
   const seenEmails = new Set<string>();
   const seenRegisterNumbers = new Set<string>();
+  const seenRollNos = new Set<string>();
 
   return lines
     .slice(1)
@@ -3136,6 +3204,11 @@ function parseStudentCsv(
 
       const dateOfBirth =
         columns[dobIndex]?.trim() ?? '';
+
+      const rollNo =
+        rollNumberIndex !== -1
+          ? (columns[rollNumberIndex]?.trim().toUpperCase() ?? '')
+          : '';
 
       const parsedYear =
         yearText === ''
@@ -3218,6 +3291,14 @@ function parseStudentCsv(
         seenRegisterNumbers.add(registerNumber);
       }
 
+      if (rollNo) {
+        if (seenRollNos.has(rollNo)) {
+          errors.push('Duplicate roll number in this CSV.');
+        }
+
+        seenRollNos.add(rollNo);
+      }
+
       return {
         rowNumber,
         fullName,
@@ -3227,6 +3308,7 @@ function parseStudentCsv(
         year: parsedYear,
         section,
         dateOfBirth,
+        rollNo,
         errors,
       };
     });
@@ -3257,6 +3339,7 @@ function ProfileEditor({
         profile.register_number ?? '',
       employee_id:
         profile.employee_id ?? '',
+      roll_no: profile.roll_no ?? '',
       year: profile.year ?? null,
       section: profile.section ?? '',
       role: profile.role,
@@ -3322,6 +3405,10 @@ function ProfileEditor({
           (fields.register_number ?? '').trim() || null,
         employee_id:
           (fields.employee_id ?? '').trim() || null,
+        roll_no:
+          isStudent
+            ? (fields.roll_no ?? '').trim() || null
+            : null,
         year: isStudent
           ? Number(fields.year)
           : null,
@@ -3451,6 +3538,23 @@ function ProfileEditor({
                     )
                   }
                 />
+              </Field>
+
+              <Field label="Roll Number">
+                <input
+                  className="input"
+                  value={fields.roll_no ?? ''}
+                  onChange={(e) =>
+                    setField(
+                      'roll_no',
+                      e.target.value.toUpperCase(),
+                    )
+                  }
+                  placeholder="e.g., 24CB043"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Optional college ID card barcode. Stored uppercase.
+                </p>
               </Field>
 
               <Field label="Year *">
@@ -3860,6 +3964,10 @@ function ProfileDetails({
                 '—'
               }
             />
+
+            {profile.role === 'student' && profile.roll_no && (
+              <Detail label="Roll Number" value={profile.roll_no} />
+            )}
 
             {profile.role === 'student' && (
               <>

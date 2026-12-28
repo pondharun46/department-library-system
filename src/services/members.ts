@@ -27,6 +27,7 @@ export interface ProvisionMemberInput {
   year?: number;
   section?: string;
   employeeId?: string;
+  rollNo?: string;
 }
 
 export interface ProvisionMemberResult {
@@ -97,6 +98,7 @@ export interface BulkStudentImportRow {
   year: number;
   section: string;
   dateOfBirth: string;
+  rollNo?: string;
 }
 
 export const CLIENT_BATCH_SIZE = 10;
@@ -114,6 +116,7 @@ export interface BulkStudentImportRowResult {
   userId?: string;
   memberId?: string;
   invitationLink?: string;
+  rollNo?: string;
   cleanupStatus?: 'rolled_back' | 'cleanup_warning';
   cleanupWarning?: string;
   error?: string;
@@ -864,15 +867,18 @@ export async function bulkImportStudents(
 
   const expectedByEmail = new Map<string, BulkStudentImportRow>();
   const expectedRegisters = new Set<string>();
+  const expectedRollNos = new Set<string>();
   for (const row of rows) {
     const normalizedEmail = row.email.trim().toLowerCase();
     const normalizedRegister = row.registerNumber.trim();
+    const normalizedRollNo = (row.rollNo ?? '').trim().toUpperCase();
 
     if (
       !normalizedEmail ||
       !normalizedRegister ||
       expectedByEmail.has(normalizedEmail) ||
-      expectedRegisters.has(normalizedRegister)
+      expectedRegisters.has(normalizedRegister) ||
+      (normalizedRollNo && expectedRollNos.has(normalizedRollNo))
     ) {
       throw new BulkImportBatchError(
         'This batch contains duplicate or incomplete student identifiers. No request was sent.',
@@ -882,6 +888,9 @@ export async function bulkImportStudents(
 
     expectedByEmail.set(normalizedEmail, row);
     expectedRegisters.add(normalizedRegister);
+    if (normalizedRollNo) {
+      expectedRollNos.add(normalizedRollNo);
+    }
   }
 
   const { data, error } = await supabase.functions.invoke(

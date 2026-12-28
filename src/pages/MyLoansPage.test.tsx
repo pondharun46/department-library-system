@@ -90,6 +90,7 @@ function makeLoan(overrides: Partial<LoanWithDetails> = {}): LoanWithDetails {
         role: 'student',
         register_number: null,
         employee_id: null,
+        roll_no: null,
         year: null,
         section: null,
         avatar_url: null,

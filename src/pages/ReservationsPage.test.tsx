@@ -54,6 +54,7 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
     role: 'student',
     register_number: 'REG-001',
     employee_id: null,
+    roll_no: null,
     year: 2,
     section: 'A',
     avatar_url: null,

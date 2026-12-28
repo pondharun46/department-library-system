@@ -15,6 +15,7 @@ interface BulkStudentInput {
   year?: unknown;
   section?: unknown;
   dateOfBirth: unknown;
+  rollNo?: unknown;
 }
 
 interface ValidatedStudent {
@@ -26,6 +27,7 @@ interface ValidatedStudent {
   section: string;
   dateOfBirth: string | null;
   dobPassword: string | null;
+  rollNo: string;
 }
 
 interface BulkStudentImportRowResult {
@@ -215,6 +217,7 @@ function validateStudent(
   const registerNumber = cleanString(input.registerNumber);
   const department = cleanString(input.department);
   const section = cleanString(input.section);
+  const rollNo = cleanString(input.rollNo).toUpperCase();
   const rawDob = cleanString(input.dateOfBirth);
   const dobPassword = rawDob ? parseDobToDdmmyyyy(rawDob) : null;
 
@@ -259,6 +262,7 @@ function validateStudent(
       section,
       dateOfBirth: rawDob || null,
       dobPassword,
+      rollNo,
     },
     errors: [],
   };
@@ -342,6 +346,7 @@ export default {
         const validationResults: BulkStudentImportRowResult[] = [];
         const seenEmails = new Set<string>();
         const seenRegisterNumbers = new Set<string>();
+        const seenRollNos = new Set<string>();
 
         for (let index = 0; index < body.students.length; index += 1) {
           const rowNumber = index + 2;
@@ -362,8 +367,14 @@ export default {
             if (seenRegisterNumbers.has(student.registerNumber)) {
               rowErrors.push(`Row ${rowNumber}: Duplicate register number in this import.`);
             }
+            if (student.rollNo && seenRollNos.has(student.rollNo)) {
+              rowErrors.push(`Row ${rowNumber}: Duplicate roll number in this import.`);
+            }
             seenEmails.add(student.email);
             seenRegisterNumbers.add(student.registerNumber);
+            if (student.rollNo) {
+              seenRollNos.add(student.rollNo);
+            }
           }
 
           if (rowErrors.length > 0) {
@@ -554,6 +565,7 @@ export default {
                   register_number: student.registerNumber,
                   year: student.year,
                   section: student.section,
+                  roll_no: student.rollNo || null,
                   is_active: true,
                   provisioned_by_admin_id: callerId,
                   provisioned_at: new Date().toISOString(),

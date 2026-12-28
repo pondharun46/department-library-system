@@ -84,6 +84,7 @@ export interface Profile {
   role: RoleId;
   register_number: string | null;
   employee_id: string | null;
+  roll_no: string | null;
   year: number | null;
   section: string | null;
   avatar_url: string | null;
@@ -302,6 +303,7 @@ export interface ProfileWriteInput {
   department?: string | null;
   register_number?: string | null;
   employee_id?: string | null;
+  roll_no?: string | null;
   year?: number | null;
   section?: string | null;
   role?: RoleId;
