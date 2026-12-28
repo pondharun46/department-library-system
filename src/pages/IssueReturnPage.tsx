@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo, type FormEvent } from 'react';
+import { useState, useEffect, useMemo, useRef, type FormEvent } from 'react';
 import {
   BookOpen,
-  Copy,
+  Camera,
   User as UserIcon,
   X,
   Search,
@@ -20,6 +20,7 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { useAuth } from '@/hooks/useAuth';
 import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { useToast } from '@/components/ui/Toast';
+import { BarcodeScannerModal } from '@/components/BarcodeScannerModal';
 import { downloadCsv } from '@/lib/csv';
 import { createAuditLog } from '@/services/auditLogs';
 import { getMembers } from '@/services/members';
@@ -93,11 +94,16 @@ export function IssueReturnPage() {
   const [memberSearch, setMemberSearch] = useState('');
   const [selectedMember, setSelectedMember] =
     useState<ProfileWithMember | null>(null);
+  const [showMemberScanner, setShowMemberScanner] = useState(false);
+  const [showCopyScanner, setShowCopyScanner] = useState(false);
   const [copySearch, setCopySearch] = useState('');
   const [selectedCopy, setSelectedCopy] = useState<{
     book: BookWithDetails;
     copy: BookCopy;
   } | null>(null);
+  const memberSearchInputRef = useRef<HTMLInputElement>(null);
+  const copySearchInputRef = useRef<HTMLInputElement>(null);
+  const shouldFocusMemberSearchRef = useRef(false);
   const [dueDate, setDueDate] = useState<string>('');
   const [processing, setProcessing] = useState(false);
   // Return dialog state
@@ -174,7 +180,7 @@ const [renewDueDate, setRenewDueDate] =
   };
   useEffect(() => {
     void loadData();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredMembers = useMemo(() => {
     if (!memberSearch) return [];
@@ -248,9 +254,13 @@ const [renewDueDate, setRenewDueDate] =
   const handleCopyScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const value = copySearch.trim();
-    if (!value) return;
-    const q = value.toLowerCase();
+    void handleCopyScanValue(normalizeScanValue(e.currentTarget.value));
+  };
+
+  const handleCopyScanValue = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const q = trimmed.toLowerCase();
     let found: {
       book: BookWithDetails;
       copy: BookCopy;
@@ -280,34 +290,57 @@ const [renewDueDate, setRenewDueDate] =
       }
       if (found) break;
     }
+    setShowCopyScanner(false);
     if (found) {
       setSelectedCopy(found);
       setCopySearch('');
       toast.success(`Scanned "${found.book.title}" — copy ready to issue.`);
     } else {
+      setCopySearch('');
       toast.error(`No matching book found for scan: ${value}`);
     }
+  };
+
+  const handleCopyScanResult = (value: string) => {
+    const normalized = normalizeScanValue(value);
+    setCopySearch(normalized);
+    void handleCopyScanValue(normalized);
   };
 
   const handleMemberScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const value = memberSearch.trim();
-    if (!value) return;
-    const q = value.toLowerCase();
+    void handleMemberScanValue(normalizeScanValue(e.currentTarget.value));
+  };
+
+  const handleMemberScanValue = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const q = trimmed.toLowerCase();
     const exact = members.find(
       (m) =>
         (m.roll_no ?? '').trim().toLowerCase() === q ||
         (m.register_number ?? '').trim().toLowerCase() === q ||
         m.email.toLowerCase() === q,
     );
+    setShowMemberScanner(false);
     if (exact) {
       setSelectedMember(exact);
       setMemberSearch('');
       toast.success(`Selected ${exact.full_name}.`);
     } else {
+      setMemberSearch('');
       toast.error(`No matching student found for scan: ${value}`);
     }
+  };
+
+  const normalizeScanValue = (value: string) =>
+    value.replace(/[\r\n]/g, '').trim();
+
+  const handleMemberScanResult = (value: string) => {
+    const normalized = normalizeScanValue(value);
+    setMemberSearch(normalized);
+    void handleMemberScanValue(normalized);
   };
 
   const selectedCopyHold = selectedCopy
@@ -467,6 +500,19 @@ const [renewDueDate, setRenewDueDate] =
     !!selectedMember?.member?.is_active &&
     borrowLimit !== undefined &&
     memberActiveLoansCount < borrowLimit;
+
+  useEffect(() => {
+    if (selectedMember && isEligible) {
+      copySearchInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [selectedMember, isEligible]);
+
+  useEffect(() => {
+    if (!selectedMember && shouldFocusMemberSearchRef.current) {
+      shouldFocusMemberSearchRef.current = false;
+      memberSearchInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [selectedMember]);
   const handleIssue = async (e: FormEvent) => {
     e.preventDefault();
     if (
@@ -494,6 +540,7 @@ const [renewDueDate, setRenewDueDate] =
       setSelectedCopy(null);
       setMemberSearch('');
       setCopySearch('');
+      shouldFocusMemberSearchRef.current = true;
       await loadData();
     } catch (cause) {
       setError(
@@ -901,11 +948,24 @@ const handleReturn = (loan: LoanWithDetails) => {
                       <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                         <Search className="h-4 w-4 text-gray-400" />
                       </div>
+                      <button
+                        type="button"
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-brand-primary"
+                        onClick={() => {
+                          setMemberSearch('');
+                          setShowMemberScanner(true);
+                        }}
+                        aria-label="Scan member ID card"
+                        disabled={selectedMember != null}
+                      >
+                        <Camera className="h-4 w-4" />
+                      </button>
                       <input
                         type="text"
-                        className="input pl-10"
+                        className="input pl-10 pr-10"
                         placeholder="Name, email, member code..."
                         value={memberSearch}
+                        ref={memberSearchInputRef}
                         onChange={(e) =>
                           setMemberSearch(e.target.value)
                         }
@@ -1033,15 +1093,21 @@ const handleReturn = (loan: LoanWithDetails) => {
                       <button
                         type="button"
                         className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-brand-primary"
-                        aria-label="Scan hint"
+                        onClick={() => {
+                          setCopySearch('');
+                          setShowCopyScanner(true);
+                        }}
+                        aria-label="Scan book copy barcode"
+                        disabled={!selectedMember || !isEligible}
                       >
-                        <Copy className="h-4 w-4" />
+                        <Camera className="h-4 w-4" />
                       </button>
                       <input
                         type="text"
                         className="input pl-10 pr-10"
                         placeholder="Scan ISBN / Book ID or search..."
                         value={copySearch}
+                        ref={copySearchInputRef}
                         onChange={(e) =>
                           setCopySearch(e.target.value)
                         }
@@ -2239,6 +2305,18 @@ const handleReturn = (loan: LoanWithDetails) => {
           </div>
         </div>
       )}
+
+      <BarcodeScannerModal
+        open={showMemberScanner}
+        onClose={() => setShowMemberScanner(false)}
+        onScan={handleMemberScanResult}
+      />
+
+      <BarcodeScannerModal
+        open={showCopyScanner}
+        onClose={() => setShowCopyScanner(false)}
+        onScan={handleCopyScanResult}
+      />
     </div>
   );
 }
