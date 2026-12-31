@@ -40,10 +40,18 @@ test('Admin login and full module navigation load with zero errors', async ({ pa
     timeout: 15_000,
   });
 
+  const sidebar = page.getByRole('complementary');
+  const pinButton = sidebar.getByRole('button', { name: /pin sidebar/i });
+  if (await pinButton.isVisible()) {
+    await pinButton.click();
+  }
+
+  const nav = sidebar.getByRole('navigation', { name: 'Primary' });
+
   for (const section of NAV_SECTIONS) {
-    const navLink = page
-      .getByRole('link', { name: new RegExp(`^${section}$`, 'i') })
-      .or(page.getByRole('button', { name: new RegExp(`^${section}$`, 'i') }))
+    const navLink = nav
+      .getByRole('link', { name: new RegExp(section, 'i') })
+      .or(nav.getByRole('button', { name: new RegExp(section, 'i') }))
       .first();
 
     await expect(navLink).toBeVisible({ timeout: 5_000 });
