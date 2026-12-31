@@ -31,15 +31,22 @@ jobs:
         env:
           CI: true
         run: |
-          npx vite preview --host 0.0.0.0 --port 4173 &
+          npx vite preview --host 127.0.0.1 --port 4173 > /tmp/preview.log 2>&1 &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
 
+          started=0
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:4173 >/dev/null; then
+              started=1
               break
             fi
             sleep 1
           done
+
+          if [ "$started" -eq 0 ]; then
+            cat /tmp/preview.log
+            exit 1
+          fi
 
           npx playwright test --reporter=list
