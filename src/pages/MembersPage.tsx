@@ -407,6 +407,61 @@ export function MembersPage() {
     setSelectedMemberIds(new Set());
   };
 
+  const handleBulkMakeActive = async () => {
+    const selected = profiles.filter((p) =>
+      selectedMemberIds.has(p.id),
+    );
+
+    if (selected.length === 0) return;
+
+    const confirmed = window.confirm(
+      `Activate ${selected.length} selected member${
+        selected.length === 1 ? '' : 's'
+      }?\nThis will restore login access and reactivate library memberships.\nThis action cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setBulkProcessing(true);
+    setBulkProgress({ current: 0, total: selected.length, action: 'Activating' });
+    setError('');
+    setNotice('');
+
+    const results: { id: string; name: string; success: boolean; error?: string }[] = [];
+
+    for (const p of selected) {
+      try {
+        await setMemberActiveStatus(p.id, true);
+        results.push({ id: p.id, name: p.full_name || p.email, success: true });
+      } catch (cause) {
+        results.push({
+          id: p.id,
+          name: p.full_name || p.email,
+          success: false,
+          error: cause instanceof Error ? cause.message : 'Unable to activate.',
+        });
+      }
+      setBulkProgress((prev) => (prev ? { ...prev, current: prev.current + 1 } : prev));
+    }
+
+    setBulkProcessing(false);
+    setBulkProgress(null);
+    clearSelection();
+
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = results.filter((r) => !r.success).length;
+
+    if (failed === 0) {
+      showSuccess(`Activated ${succeeded} member${succeeded === 1 ? '' : 's'} successfully.`);
+    } else {
+      const failedNames = results.filter((r) => !r.success).map((r) => r.name).join(', ');
+      setError(
+        `Activated ${succeeded} member${succeeded === 1 ? '' : 's'}. Failed to activate ${failed}: ${failedNames}.`,
+      );
+    }
+
+    await loadData();
+  };
+
   const handleBulkMakeInactive = async () => {
     const selected = profiles.filter((p) =>
       selectedMemberIds.has(p.id),
@@ -769,6 +824,23 @@ export function MembersPage() {
             </Button>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleBulkMakeActive}
+              disabled={bulkProcessing}
+            >
+              {bulkProgress?.action === 'Activating' ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Activating...
+                </>
+              ) : (
+                <>
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Make Active
+                </>
+              )}
+            </Button>
             <Button
               size="sm"
               onClick={handleBulkMakeInactive}
