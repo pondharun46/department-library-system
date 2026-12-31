@@ -7,6 +7,11 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/components/ui/Toast';
+
+function renderWithToast(ui: JSX.Element) {
+  return render(<ToastProvider>{ui}</ToastProvider>);
+}
 
 const mocks = vi.hoisted(() => ({
   profile: {
@@ -285,7 +290,7 @@ async function renderReady(
   options: Parameters<typeof mockLoadData>[0] = {},
 ) {
   mockLoadData(options);
-  render(<IssueReturnPage />);
+  renderWithToast(<IssueReturnPage />);
   await screen.findByRole('button', { name: 'Return Book / Active Loans' });
 }
 
@@ -294,7 +299,7 @@ function memberSearchInput() {
 }
 
 function copySearchInput() {
-  return screen.getByPlaceholderText('Title, ISBN, Accession No...');
+  return screen.getByPlaceholderText('Scan ISBN / Book ID or search...');
 }
 
 // The Issue tab button and the form submit share the name "Issue Book";
@@ -374,7 +379,7 @@ describe('IssueReturnPage loading and issue flow', () => {
   it('shows loading while circulation data loads', async () => {
     const pending = deferred<ProfileWithMember[]>();
     mocks.getMembers.mockReturnValue(pending.promise);
-    render(<IssueReturnPage />);
+    renderWithToast(<IssueReturnPage />);
 
     expect(screen.getByText('Loading circulation data...')).toBeInTheDocument();
     pending.resolve([]);
@@ -387,7 +392,7 @@ describe('IssueReturnPage loading and issue flow', () => {
 
   it('shows status feedback when initial loading fails', async () => {
     mocks.getMembers.mockRejectedValue(new Error('Circulation unavailable'));
-    render(<IssueReturnPage />);
+    renderWithToast(<IssueReturnPage />);
 
     expect(
       await screen.findByText('Circulation unavailable'),
@@ -947,6 +952,79 @@ describe('IssueReturnPage replacement returns and history', () => {
       target: { value: 'missing title' },
     });
     expect(await screen.findByText('No matching loans')).toBeInTheDocument();
+  });
+});
+
+
+describe('IssueReturnPage return-tab scan matching', () => {
+  it('selects a single matching loan on Enter and opens the return dialog', async () => {
+    await renderReady({ activeLoans: [makeLoan()] });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Return Book / Active Loans' }),
+    );
+    await screen.findByText('Algorithms');
+
+    const search = screen.getByLabelText('Search active loans');
+    fireEvent.change(search, { target: { value: '9780262033848' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('dialog', { name: 'Process Book Return' }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByText(/Return ready for "Algorithms"/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows info toast and filters list when multiple loans match a scan', async () => {
+    await renderReady({
+      activeLoans: [makeLoan({ id: 'loan-a' }), makeLoan({ id: 'loan-b' })],
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Return Book / Active Loans' }),
+    );
+    await screen.findByText('2 active loans');
+
+    const search = screen.getByLabelText('Search active loans');
+    fireEvent.change(search, { target: { value: 'Algorithms' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(
+      await screen.findByText(/2 loans match scan/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Algorithms')).toHaveLength(2);
+  });
+
+  it('shows error toast when no loan matches a scan', async () => {
+    await renderReady({ activeLoans: [makeLoan()] });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Return Book / Active Loans' }),
+    );
+
+    const search = screen.getByLabelText('Search active loans');
+    fireEvent.change(search, { target: { value: 'no such book' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(
+      await screen.findByText(/No active loan found for scan/),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the Barcode Scanner dialog from the return camera button', async () => {
+    await renderReady({ activeLoans: [makeLoan()] });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Return Book / Active Loans' }),
+    );
+    await screen.findByText('Algorithms');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Scan loan barcode / member ID' }),
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'Barcode Scanner' }),
+    ).toBeInTheDocument();
   });
 });
 

@@ -96,6 +96,7 @@ export function IssueReturnPage() {
     useState<ProfileWithMember | null>(null);
   const [showMemberScanner, setShowMemberScanner] = useState(false);
   const [showCopyScanner, setShowCopyScanner] = useState(false);
+  const [showReturnScanner, setShowReturnScanner] = useState(false);
   const [copySearch, setCopySearch] = useState('');
   const [selectedCopy, setSelectedCopy] = useState<{
     book: BookWithDetails;
@@ -341,6 +342,52 @@ const [renewDueDate, setRenewDueDate] =
     const normalized = normalizeScanValue(value);
     setMemberSearch(normalized);
     void handleMemberScanValue(normalized);
+  };
+
+  const handleReturnScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    void handleReturnScanValue(e.currentTarget.value);
+  };
+
+  const handleReturnScanValue = (value: string) => {
+    const normalized = normalizeScanValue(value);
+    if (!normalized) return;
+    const q = normalized.toLowerCase();
+    const matches = activeLoans.filter((loan) => {
+      const profile = loan.member?.profile;
+      return (
+        (profile?.roll_no ?? '').trim().toLowerCase() === q ||
+        loan.member.member_code.toLowerCase() === q ||
+        loan.book_copy.book.isbn?.toLowerCase() === q ||
+        loan.book_copy.book.book_code.toLowerCase() === q ||
+        loan.book_copy.accession_number.toLowerCase() === q ||
+        loan.book_copy.barcode?.toLowerCase() === q ||
+        loan.book_copy.book.title.toLowerCase() === q
+      );
+    });
+    setShowReturnScanner(false);
+    if (matches.length === 1) {
+      setActiveLoanSearch('');
+      handleReturn(matches[0]);
+      toast.success(
+        `Return ready for "${matches[0].book_copy.book.title}".`,
+      );
+    } else if (matches.length > 1) {
+      setActiveLoanSearch(normalized);
+      toast.info(
+        `${matches.length} loans match scan "${value}". Filtering list.`,
+      );
+    } else {
+      setActiveLoanSearch('');
+      toast.error(`No active loan found for scan: ${value}`);
+    }
+  };
+
+  const handleReturnScanResult = (value: string) => {
+    const normalized = normalizeScanValue(value);
+    setActiveLoanSearch(normalized);
+    void handleReturnScanValue(normalized);
   };
 
   const selectedCopyHold = selectedCopy
@@ -1290,15 +1337,27 @@ const handleReturn = (loan: LoanWithDetails) => {
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                   <Search className="h-4 w-4 text-gray-400" />
                 </div>
+                <button
+                  type="button"
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-brand-primary"
+                  onClick={() => {
+                    setActiveLoanSearch('');
+                    setShowReturnScanner(true);
+                  }}
+                  aria-label="Scan loan barcode / member ID"
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
                 <input
                   type="text"
-                  className="input pl-10"
+                  className="input pl-10 pr-10"
                   placeholder="Search by book title, accession no., member name or code..."
                   value={activeLoanSearch}
                   onChange={(e) => {
                     setActiveLoanSearch(e.target.value);
                     setActiveLoansPage(1);
                   }}
+                  onKeyDown={handleReturnScan}
                   aria-label="Search active loans"
                 />
               </div>
@@ -2316,6 +2375,12 @@ const handleReturn = (loan: LoanWithDetails) => {
         open={showCopyScanner}
         onClose={() => setShowCopyScanner(false)}
         onScan={handleCopyScanResult}
+      />
+
+      <BarcodeScannerModal
+        open={showReturnScanner}
+        onClose={() => setShowReturnScanner(false)}
+        onScan={handleReturnScanResult}
       />
     </div>
   );

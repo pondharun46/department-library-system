@@ -74,6 +74,7 @@ import { CommandPalette } from '@/components/ui/CommandPalette';
 import { ShortcutsModal } from '@/components/ui/ShortcutsModal';
 import { Spinner } from '@/components/ui/Spinner';
 import { ToastProvider } from '@/components/ui/Toast';
+import { LibraryAssistantWidget } from '@/components/LibraryAssistantWidget';
 
 import { useAuth } from '@/hooks/useAuth';
 
@@ -567,7 +568,8 @@ export default function App() {
   return (
     <>
       <ToastProvider>
-        {profile.role === 'student' ? studentShell : managementShell}
+        {profile.role === "student" ? studentShell : managementShell}
+        <LibraryAssistantWidget />
       </ToastProvider>
       <CommandPalette
         profile={profile}

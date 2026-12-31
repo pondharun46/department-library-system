@@ -217,3 +217,82 @@
 .scrollbar-thin::-webkit-scrollbar-track {
   background: transparent;
 }
+
+@keyframes idle-bear-breathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes idle-bear-wave {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-20deg); }
+  50% { transform: rotate(10deg); }
+  75% { transform: rotate(-10deg); }
+}
+
+@keyframes idle-bear-read-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes idle-bear-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.05); }
+}
+
+@keyframes idle-bear-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px) rotate(-2deg); }
+  40% { transform: translateX(6px) rotate(2deg); }
+  60% { transform: translateX(-4px) rotate(-1deg); }
+  80% { transform: translateX(4px) rotate(1deg); }
+}
+
+@keyframes idle-bear-jiggle {
+  0%, 100% { transform: scale(1); }
+  25% { transform: scale(0.95, 1.05); }
+  50% { transform: scale(1); }
+  75% { transform: scale(1.05, 0.95); }
+}
+
+@keyframes idle-bear-sip {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes idle-bear-float-z {
+  0%, 100% { transform: translateY(0) rotate(0deg); opacity: 0.8; }
+  50% { transform: translateY(-8px) rotate(4deg); opacity: 1; }
+}
+
+.idle-bear-breathe {
+  animation: idle-bear-breathe 3s ease-in-out infinite;
+}
+
+.idle-bear-wave-paw {
+  animation: idle-bear-wave 2.5s ease-in-out infinite;
+}
+
+.idle-bear-read-bob {
+  animation: idle-bear-read-bob 2.5s ease-in-out infinite;
+}
+
+.idle-bear-blink-eyes {
+  animation: idle-bear-blink 4s ease-in-out infinite;
+}
+
+.idle-bear-shake {
+  animation: idle-bear-shake 0.4s ease-in-out;
+}
+
+.idle-bear-jiggle {
+  animation: idle-bear-jiggle 0.15s ease-in-out;
+}
+
+.idle-bear-sip {
+  animation: idle-bear-sip 2s ease-in-out infinite;
+}
+
+.idle-bear-float-z {
+  animation: idle-bear-float-z 3s ease-in-out infinite;
+}
