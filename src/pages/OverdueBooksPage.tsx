@@ -86,22 +86,6 @@ export function OverdueBooksPage() {
     void loadOverdueBooks();
   }, []);
 
-  if (
-    profile?.role === 'hod' ||
-    profile?.role === 'faculty' ||
-    profile?.role === 'student'
-  ) {
-    return (
-      <div className="space-y-6">
-        <EmptyState
-          icon={AlertCircle}
-          title="Access Denied"
-          description="You do not have permission to view overdue books."
-        />
-      </div>
-    );
-  }
-
   const overdueLoans = useMemo(() => {
     if (!profile) return [];
 
@@ -143,6 +127,22 @@ export function OverdueBooksPage() {
       ),
     [overdueLoans]
   );
+
+  if (
+    profile?.role === 'hod' ||
+    profile?.role === 'faculty' ||
+    profile?.role === 'student'
+  ) {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view overdue books."
+        />
+      </div>
+    );
+  }
 
   if (loading) {
     return (

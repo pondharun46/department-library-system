@@ -1457,6 +1457,13 @@ export function validateBookImportRows(
     ]),
   );
 
+  const catalogIsbns = new Set(
+    context.existingIsbns
+      .filter((isbn): isbn is string => Boolean(isbn))
+      .map(normalizeImportIsbn),
+  );
+  const fileIsbns = new Set<string>();
+
   return rows.map((row, index) => {
     const errors: string[] = [];
 
@@ -1472,6 +1479,17 @@ export function validateBookImportRows(
     if (isbnRaw) {
       if (!isValidIsbn(isbnRaw)) {
         errors.push('ISBN must be a valid ISBN-10 or ISBN-13.');
+      } else {
+        const normalizedIsbn = normalizeImportIsbn(isbnRaw);
+        if (fileIsbns.has(normalizedIsbn)) {
+          errors.push('Duplicate ISBN in this CSV.');
+        } else if (catalogIsbns.has(normalizedIsbn)) {
+          errors.push(
+            'A book with this ISBN already exists in the catalog.',
+          );
+        } else {
+          fileIsbns.add(normalizedIsbn);
+        }
       }
     }
 
@@ -1498,11 +1516,8 @@ export function validateBookImportRows(
       errors.push('Pages must be greater than zero.');
     }
 
-    const accessionRaw =
-      (row.accession_number ?? row.copy_no ?? '').trim();
     const copyStatusRaw = (row.copy_status ?? '').trim();
 
-    let copyStatus: BookCopyStatus | null = null;
     if (copyStatusRaw) {
       const matchedStatus = COPY_STATUSES.find(
         (status) => status === copyStatusRaw.toLowerCase(),
@@ -1513,8 +1528,6 @@ export function validateBookImportRows(
             ', ',
           )}.`,
         );
-      } else {
-        copyStatus = matchedStatus;
       }
     }
 

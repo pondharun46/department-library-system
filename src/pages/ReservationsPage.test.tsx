@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/components/ui/Toast';
 
 const mocks = vi.hoisted(() => ({
   profile: { id: 'librarian-1', role: 'librarian' } as {
@@ -229,19 +230,23 @@ function mockMemberData({
   mocks.getBooks.mockResolvedValue(books);
 }
 
+function renderWithToast(ui: JSX.Element) {
+  return render(<ToastProvider>{ui}</ToastProvider>);
+}
+
 async function renderStaffReady(
   options: Parameters<typeof mockStaffData>[0] = {},
 ) {
   mockStaffData(options);
-  render(<ReservationsPage />);
-  await screen.findByRole('button', { name: 'Reservation Queue' });
+  renderWithToast(<ReservationsPage />);
+  await screen.findByRole('tab', { name: 'Reservation Queue' });
 }
 
 async function renderMemberReady(
   options: Parameters<typeof mockMemberData>[0] = {},
 ) {
   mockMemberData(options);
-  render(<ReservationsPage />);
+  renderWithToast(<ReservationsPage />);
   await screen.findByPlaceholderText('Title, ISBN, or author...');
 }
 
@@ -280,7 +285,7 @@ describe('ReservationsPage staff queue', () => {
     const pending = deferred<ReservationWithDetails[]>();
     mocks.getAllReservations.mockReturnValue(pending.promise);
 
-    render(<ReservationsPage />);
+    renderWithToast(<ReservationsPage />);
     expect(screen.getByText('Loading reservations...')).toBeInTheDocument();
 
     pending.resolve([]);
@@ -298,7 +303,7 @@ describe('ReservationsPage staff queue', () => {
     mocks.getBooks.mockResolvedValue([]);
     mocks.getMembers.mockResolvedValue([]);
 
-    render(<ReservationsPage />);
+    renderWithToast(<ReservationsPage />);
 
     expect(
       await screen.findByText('Queue unavailable'),
@@ -402,7 +407,7 @@ describe('ReservationsPage staff queue', () => {
 
     // No reservation queue tab
     expect(
-      screen.queryByRole('button', { name: 'Reservation Queue' }),
+      screen.queryByRole('tab', { name: 'Reservation Queue' }),
     ).not.toBeInTheDocument();
 
     // Self-service create
@@ -431,7 +436,7 @@ describe('ReservationsPage staff queue', () => {
 describe('ReservationsPage staff create', () => {
   async function openCreateTab() {
     await renderStaffReady();
-    fireEvent.click(screen.getByRole('button', { name: 'New Reservation' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'New Reservation' }));
   }
 
   it('keeps submit disabled until a book is selected', async () => {
@@ -522,7 +527,7 @@ describe('ReservationsPage member view', () => {
     await renderMemberReady();
 
     expect(
-      screen.queryByRole('button', { name: 'Reservation Queue' }),
+      screen.queryByRole('tab', { name: 'Reservation Queue' }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Reserve Book' }),
@@ -587,10 +592,10 @@ describe('ReservationsPage staff role', () => {
 
     // View full reservation queue
     expect(screen.getByText('Algorithms')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reservation Queue' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Reservation Queue' })).toBeInTheDocument();
 
     // See New Reservation tab and click it
-    const newReservationTab = screen.getByRole('button', { name: 'New Reservation' });
+    const newReservationTab = screen.getByRole('tab', { name: 'New Reservation' });
     expect(newReservationTab).toBeInTheDocument();
     fireEvent.click(newReservationTab);
 
@@ -613,7 +618,7 @@ describe('ReservationsPage staff role', () => {
     ).toBeInTheDocument();
 
     // Go back to Queue tab and cancel reservation
-    fireEvent.click(screen.getByRole('button', { name: 'Reservation Queue' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Reservation Queue' }));
     fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
 
     await waitFor(() =>

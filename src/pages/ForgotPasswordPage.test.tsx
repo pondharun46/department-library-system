@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { supabase } from '@/lib/supabase';
 
-vi.mock('@/lib/supabase', () => ({ supabase: {} }));
-
-const { sendPasswordResetEmail } = vi.hoisted(() => ({
-  sendPasswordResetEmail: vi.fn(),
+vi.mock('@/lib/supabase', () => ({
+  supabase: {
+    auth: {
+      resetPasswordForEmail: vi.fn(),
+      verifyOtp: vi.fn(),
+      updateUser: vi.fn(),
+    },
+  },
 }));
-
-vi.mock('@/services/auth', () => ({ sendPasswordResetEmail }));
 
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 
@@ -24,6 +27,7 @@ function renderPage(onReturnToSignIn = vi.fn(), initialEmail?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  (supabase.auth.resetPasswordForEmail as ReturnType<typeof vi.fn>).mockResolvedValue({});
 });
 
 describe('ForgotPasswordPage', () => {
@@ -40,10 +44,10 @@ describe('ForgotPasswordPage', () => {
 
   it('requires an email before sending', async () => {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
 
     expect(await screen.findByText('Email is required.')).toBeInTheDocument();
-    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(supabase.auth.resetPasswordForEmail).not.toHaveBeenCalled();
   });
 
   it('rejects malformed emails without calling the service', async () => {
@@ -51,53 +55,54 @@ describe('ForgotPasswordPage', () => {
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'not-an-email' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
 
     expect(
       await screen.findByText('Enter a valid email address.'),
     ).toBeInTheDocument();
-    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(supabase.auth.resetPasswordForEmail).not.toHaveBeenCalled();
   });
 
-  it('shows the generic confirmation after a successful send', async () => {
-    sendPasswordResetEmail.mockResolvedValue(undefined);
+  it('transitions to the OTP step after a successful send', async () => {
     renderPage();
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'user@example.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
 
     await waitFor(() =>
-      expect(sendPasswordResetEmail).toHaveBeenCalledWith('user@example.com'),
+      expect(supabase.auth.resetPasswordForEmail).toHaveBeenCalledWith(
+        'user@example.com',
+      ),
     );
     expect(
-      await screen.findByText(/If an account exists for this email/),
+      await screen.findByLabelText('Verification code'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Send reset link' }),
+      screen.queryByRole('button', { name: 'Send verification code' }),
     ).not.toBeInTheDocument();
   });
 
-  it('surfaces service errors instead of the confirmation', async () => {
-    sendPasswordResetEmail.mockRejectedValue(
-      new Error('Unable to send the password reset email. Please try again later.'),
+  it('shows a send error when the service fails', async () => {
+    (supabase.auth.resetPasswordForEmail as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('Unable to send the verification code. Please try again later.'),
     );
     renderPage();
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'user@example.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
 
     expect(
       await screen.findByText(
-        'Unable to send the password reset email. Please try again later.',
+        'Unable to send the verification code. Please try again later.',
       ),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/If an account exists for this email/),
-    ).not.toBeInTheDocument();
+      screen.queryByRole('button', { name: 'Send verification code' }),
+    ).toBeInTheDocument();
   });
 
   it('calls onReturnToSignIn from the return button', () => {

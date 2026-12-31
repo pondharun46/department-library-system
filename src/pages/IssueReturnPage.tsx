@@ -641,7 +641,12 @@ const handleReturn = (loan: LoanWithDetails) => {
     }
 
     setRenewLoan(loan);
-    setRenewDueDate('');
+    const nextDue = new Date(loan.due_date);
+    nextDue.setUTCDate(nextDue.getUTCDate() + 1);
+    const iso = `${nextDue.getUTCFullYear()}-${String(
+      nextDue.getUTCMonth() + 1,
+    ).padStart(2, '0')}-${String(nextDue.getUTCDate()).padStart(2, '0')}`;
+    setRenewDueDate(iso);
     setError('');
     setSuccess('');
   };

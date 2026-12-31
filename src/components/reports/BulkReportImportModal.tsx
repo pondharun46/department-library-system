@@ -13,7 +13,12 @@ import {
 
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
       <div className="w-full max-w-2xl rounded-xl bg-white p-6">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
@@ -43,12 +48,10 @@ export function BulkReportImporter({
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<ReportImportRowInput[]>([]);
-  const [previewRows, setPreviewRows] = useState<ReportImportPreviewRow[]>([]);
+  const [, setPreviewRows] = useState<ReportImportPreviewRow[]>([]);
   const [formError, setFormError] = useState('');
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<BulkReportImportResult | null>(null);
-
-  const invalidCount = previewRows.filter((r) => r.errors.length > 0).length;
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -96,7 +99,7 @@ export function BulkReportImporter({
           <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
             <Upload className="mr-2 h-4 w-4" /> Choose CSV
           </Button>
-          <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleFileChange} />
+          <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleFileChange} aria-label="Upload report import CSV" />
         </div>
         <Button onClick={handleImport} disabled={importing || rows.length === 0}>
           {importing ? 'Importing...' : `Import ${rows.length} reports`}

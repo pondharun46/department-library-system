@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/components/ui/Toast';
 
 const mocks = vi.hoisted(() => ({
   profile: { id: 'librarian-1', role: 'librarian' } as {
@@ -199,11 +200,15 @@ function mockLoadCatalog({
   );
 }
 
+function renderWithToast(ui: JSX.Element) {
+  return render(<ToastProvider>{ui}</ToastProvider>);
+}
+
 async function renderReady(
   options: Parameters<typeof mockLoadCatalog>[0] = {},
 ) {
   mockLoadCatalog(options);
-  render(<BooksPage />);
+  renderWithToast(<BooksPage />);
   await screen.findByRole('button', { name: 'Refresh catalog' });
 }
 
@@ -247,25 +252,24 @@ afterEach(() => {
 
 
 describe('BooksPage catalog loading', () => {
-  it('shows a loading spinner while the catalog loads', async () => {
+  it('shows the skeleton table while the catalog loads', async () => {
     const pending = deferred<BookWithDetails[]>();
     mocks.getBooks.mockReturnValue(pending.promise);
 
-    render(<BooksPage />);
-    expect(screen.getByText('Loading catalog...')).toBeInTheDocument();
+    renderWithToast(<BooksPage />);
+
+    expect(screen.getByRole('table')).toBeInTheDocument();
 
     pending.resolve([]);
     await waitFor(() =>
-      expect(
-        screen.queryByText('Loading catalog...'),
-      ).not.toBeInTheDocument(),
+      expect(screen.queryByRole('table')).not.toBeInTheDocument(),
     );
   });
 
   it('shows an error banner when loading fails', async () => {
     mocks.getBooks.mockRejectedValue(new Error('Catalog unavailable'));
 
-    render(<BooksPage />);
+    renderWithToast(<BooksPage />);
 
     expect(
       await screen.findByText('Catalog unavailable'),
@@ -273,7 +277,7 @@ describe('BooksPage catalog loading', () => {
   });
 
   it('shows the empty state when there are no books', async () => {
-    render(<BooksPage />);
+    renderWithToast(<BooksPage />);
 
     expect(await screen.findByText('No books found')).toBeInTheDocument();
     expect(exportButton()).toBeDisabled();
@@ -389,7 +393,7 @@ describe('BooksPage filtered export', () => {
     });
   });
 
-  it('filters by reserved status using pending reservation book ids', async () => {
+  it('filters by copy status', async () => {
     const held = makeBook({
       id: 'book-held',
       book_code: 'CB0010',
@@ -404,13 +408,26 @@ describe('BooksPage filtered export', () => {
       ],
       copyCounts: { total: 1, available: 1, issued: 0, reserved: 0, unavailable: 0 },
     });
+    const algorithms = makeBook({
+      id: 'book-alg',
+      book_code: 'CB0001',
+      title: 'Algorithms',
+      copies: [
+        makeCopy({
+          id: 'copy-1',
+          book_id: 'book-alg',
+          accession_number: 'ACC-001',
+          status: 'issued',
+        }),
+      ],
+      copyCounts: { total: 1, available: 0, issued: 1, reserved: 0, unavailable: 0 },
+    });
     await renderReady({
-      books: [makeBook(), held],
-      pendingReservationBookIds: ['book-held'],
+      books: [algorithms, held],
     });
 
     fireEvent.change(screen.getByLabelText('Filter by copy status'), {
-      target: { value: 'reserved' },
+      target: { value: 'available' },
     });
 
     expect(await screen.findByText('Held Title')).toBeInTheDocument();

@@ -213,30 +213,6 @@ export function MembersPage() {
 
   const hideCheckboxColumn = currentUser?.role === 'hod' || currentUser?.role === 'librarian';
 
-  if (currentUser?.role === 'faculty') {
-    return (
-      <div className="space-y-6">
-        <EmptyState
-          icon={AlertCircle}
-          title="Access Denied"
-          description="You do not have permission to view members."
-        />
-      </div>
-    );
-  }
-
-  if (currentUser?.role === 'student') {
-    return (
-      <div className="space-y-6">
-        <EmptyState
-          icon={AlertCircle}
-          title="Access Denied"
-          description="You do not have permission to view members."
-        />
-      </div>
-    );
-  }
-
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -265,6 +241,70 @@ export function MembersPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const profiles = useMemo(() => {
+    return allProfiles.filter((p) => {
+      const q = filters.query.toLowerCase();
+
+      const matchesQuery =
+        !q ||
+        p.full_name.toLowerCase().includes(q) ||
+        p.email.toLowerCase().includes(q) ||
+        p.department?.toLowerCase().includes(q) ||
+        p.employee_id?.toLowerCase().includes(q) ||
+        p.member?.member_code.toLowerCase().includes(q) ||
+        p.register_number?.toLowerCase().includes(q) ||
+        p.roll_no?.toLowerCase().includes(q);
+
+      const matchesRole =
+        !filters.role || p.role === filters.role;
+
+      const matchesMemberStatus =
+        filters.memberStatus === 'all' ||
+        (filters.memberStatus === 'member' &&
+          Boolean(p.member)) ||
+        (filters.memberStatus === 'not_member' &&
+          !p.member);
+
+      const matchesStatus =
+        filters.status === 'all' ||
+        (filters.status === 'active' &&
+          p.is_active === true) ||
+        (filters.status === 'inactive' &&
+          p.is_active === false);
+
+      return (
+        matchesQuery &&
+        matchesRole &&
+        matchesMemberStatus &&
+        matchesStatus
+      );
+    });
+  }, [allProfiles, filters]);
+
+  if (currentUser?.role === 'faculty') {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view members."
+        />
+      </div>
+    );
+  }
+
+  if (currentUser?.role === 'student') {
+    return (
+      <div className="space-y-6">
+        <EmptyState
+          icon={AlertCircle}
+          title="Access Denied"
+          description="You do not have permission to view members."
+        />
+      </div>
+    );
+  }
 
   const showSuccess = (message: string) => {
     setError('');
@@ -583,46 +623,6 @@ export function MembersPage() {
 
     await loadData();
   };
-
-  const profiles = useMemo(() => {
-    return allProfiles.filter((p) => {
-      const q = filters.query.toLowerCase();
-
-      const matchesQuery =
-        !q ||
-        p.full_name.toLowerCase().includes(q) ||
-        p.email.toLowerCase().includes(q) ||
-        p.department?.toLowerCase().includes(q) ||
-        p.employee_id?.toLowerCase().includes(q) ||
-        p.member?.member_code.toLowerCase().includes(q) ||
-        p.register_number?.toLowerCase().includes(q) ||
-        p.roll_no?.toLowerCase().includes(q);
-
-      const matchesRole =
-        !filters.role || p.role === filters.role;
-
-      const matchesMemberStatus =
-        filters.memberStatus === 'all' ||
-        (filters.memberStatus === 'member' &&
-          Boolean(p.member)) ||
-        (filters.memberStatus === 'not_member' &&
-          !p.member);
-
-      const matchesStatus =
-        filters.status === 'all' ||
-        (filters.status === 'active' &&
-          p.is_active === true) ||
-        (filters.status === 'inactive' &&
-          p.is_active === false);
-
-      return (
-        matchesQuery &&
-        matchesRole &&
-        matchesMemberStatus &&
-        matchesStatus
-      );
-    });
-  }, [allProfiles, filters]);
 
   const selectableCount = profiles.filter(
     (p) => p.role !== 'admin' && p.id !== currentUser?.id,

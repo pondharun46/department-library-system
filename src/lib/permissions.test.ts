@@ -35,15 +35,18 @@ describe('canAccessView', () => {
     expect(canAccessView('admin', 'my-loans')).toBe(false);
   });
 
-  it('limits hod/staff to dashboard, reports, and lab-manual', () => {
+  it('grants hod and staff dashboard, reports, lab-manual, books, fines, my-loans, and notifications', () => {
     for (const role of ['hod', 'staff'] as const) {
       expect(canAccessView(role, 'dashboard')).toBe(true);
       expect(canAccessView(role, 'reports')).toBe(true);
       expect(canAccessView(role, 'lab-manual')).toBe(true);
-      expect(canAccessView(role, 'books')).toBe(role === 'staff');
-      expect(canAccessView(role, 'members')).toBe(false);
-      expect(canAccessView(role, 'fines')).toBe(role === 'staff');
+      expect(canAccessView(role, 'books')).toBe(true);
+      expect(canAccessView(role, 'fines')).toBe(true);
+      expect(canAccessView(role, 'my-loans')).toBe(true);
+      expect(canAccessView(role, 'notifications')).toBe(true);
     }
+    expect(canAccessView('hod', 'members')).toBe(true);
+    expect(canAccessView('staff', 'members')).toBe(false);
   });
 
   it('grants librarian operations but not audit logs or settings', () => {
@@ -55,7 +58,7 @@ describe('canAccessView', () => {
 
   it('gives students self-service views only', () => {
     expect(canAccessView('student', 'my-loans')).toBe(true);
-    expect(canAccessView('student', 'overdue-books')).toBe(true);
+    expect(canAccessView('student', 'overdue-books')).toBe(false);
     expect(canAccessView('student', 'members')).toBe(false);
     expect(canAccessView('student', 'issue-return')).toBe(false);
     expect(canAccessView('student', 'audit-logs')).toBe(false);
@@ -127,8 +130,14 @@ describe('role metadata and allowed views', () => {
   it('returns the hod view list in order', () => {
     expect(getAllowedViews('hod')).toEqual([
       'dashboard',
+      'books',
       'reports',
       'lab-manual',
+      'reservations',
+      'fines',
+      'my-loans',
+      'notifications',
+      'members',
     ]);
   });
 

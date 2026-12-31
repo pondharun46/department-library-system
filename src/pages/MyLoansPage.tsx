@@ -4,23 +4,19 @@ import {
   BookMarked,
   CalendarClock,
   History,
-  RefreshCw,
 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useAuth } from '@/hooks/useAuth';
-import { canSelfRenew } from '@/lib/permissions';
 import {
   calendarDaysBetween,
   getMyLoanHistory,
   getMyLoans,
   utcCalendarDate,
-  selfRenewBook,
 } from '@/services/loans';
 import { getLibrarySettings } from '@/services/settings';
 
@@ -47,7 +43,7 @@ function isOverdue(loan: LoanWithDetails, today: string): boolean {
 }
 
 export function MyLoansPage() {
-  const { profile } = useAuth();
+  useAuth();
 
   const [loans, setLoans] = useState<LoanWithDetails[]>([]);
   const [history, setHistory] = useState<LoanWithDetails[]>([]);
@@ -55,8 +51,7 @@ export function MyLoansPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [renewingLoanId, setRenewingLoanId] = useState<string | null>(null);
+  const [successMessage] = useState<string | null>(null);
 
   const today = useMemo(() => utcCalendarDate(), []);
 
@@ -95,62 +90,6 @@ export function MyLoansPage() {
     [maxRenewals]
   );
 
-  const handleRenew = useCallback(
-    async (loan: LoanWithDetails) => {
-      if (isRenewalLimitReached(loan)) {
-        setError(
-          `This loan has reached the maximum renewal limit (${loan.renewal_count} of ${maxRenewals} renewals used) and cannot be renewed again.`
-        );
-        return;
-      }
-
-      const confirmed = window.confirm(
-        `Renew "${loan.book_copy.book.title}"?`
-      );
-
-      if (!confirmed) return;
-
-      try {
-        setRenewingLoanId(loan.id);
-        setError(null);
-        setSuccessMessage(null);
-
-        const result = await selfRenewBook(loan.id);
-
-        setLoans((current) =>
-          current.map((item) =>
-            item.id !== loan.id
-              ? item
-              : {
-                  ...item,
-                  due_date: result.new_due_date,
-                  renewal_count: result.renewal_count,
-                  updated_at: new Date().toISOString(),
-                }
-          )
-        );
-
-        if (typeof result.max_renewals === 'number') {
-          setMaxRenewals(result.max_renewals);
-        }
-
-        setSuccessMessage(
-          result.new_due_date
-            ? `"${loan.book_copy.book.title}" renewed. New due date: ${formatDate(result.new_due_date)}.`
-            : `"${loan.book_copy.book.title}" renewed successfully.`
-        );
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Unable to renew this book.'
-        );
-      } finally {
-        setRenewingLoanId(null);
-      }
-    },
-    [isRenewalLimitReached, maxRenewals]
-  );
-
-  const canRenew = profile ? canSelfRenew(profile.role) : false;
   if (loading) {
     return (
       <div className="flex justify-center py-12">

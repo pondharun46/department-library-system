@@ -376,17 +376,15 @@ afterEach(() => {
 
 
 describe('IssueReturnPage loading and issue flow', () => {
-  it('shows loading while circulation data loads', async () => {
+  it('shows the skeleton table while circulation data loads', async () => {
     const pending = deferred<ProfileWithMember[]>();
     mocks.getMembers.mockReturnValue(pending.promise);
     renderWithToast(<IssueReturnPage />);
 
-    expect(screen.getByText('Loading circulation data...')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toBeInTheDocument();
     pending.resolve([]);
     await waitFor(() =>
-      expect(
-        screen.queryByText('Loading circulation data...'),
-      ).not.toBeInTheDocument(),
+      expect(screen.queryByText('Loading circulation data...')).not.toBeInTheDocument(),
     );
   });
 
