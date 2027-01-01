@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useState,
   type FormEvent,
 } from 'react';
@@ -46,16 +45,6 @@ export function LoginPage() {
 
   const [formError, setFormError] =
     useState('');
-
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const reduceMotion =
-    typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function validate(): FormErrors {
     const next: FormErrors = {};
@@ -145,84 +134,82 @@ export function LoginPage() {
   return (
     <div className="flex min-h-screen">
       {/* Left — branding panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-brand-primary p-12 text-sidebar-text lg:flex">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.06]"
-          aria-hidden="true"
-          style={{
-            backgroundImage: `radial-gradient(circle at 50% 50%, rgba(255,255,255,0.16) 0%, transparent 60%), url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-12V16h-2v6h-4v2h4v4h2v-4h4v-2h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
-          }}
+      <div className="relative hidden w-1/2 overflow-hidden bg-[#16301b] lg:flex lg:flex-col">
+        {/* Campus hero background — full bleed, no cropping */}
+        <img
+          src="/campus-hero.jpg"
+          alt="Ramco Institute of Technology campus"
+          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover object-center"
         />
+        {/* Gradient scrim over the hero image */}
         <div
-          className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-brass/15 blur-3xl"
+          className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#143326]/65 via-[#143326]/20 to-[#143326]/85"
           aria-hidden="true"
         />
-
-        <div className="relative z-10">
-          <div className="flex items-center gap-3.5">
-            <img
-              src="https://www.ritrjpm.ac.in/ritlogo.png"
-              alt="RIT Logo"
-              className="h-12 w-12 shrink-0 rounded-md bg-white object-contain p-0.5"
-            />
-
-            <div>
-              <p className="font-serif text-xl font-normal tracking-tight text-sidebar-text">
-                Ramco Institute of Technology
-              </p>
-
-              <p className="text-sm font-medium text-sidebar-muted">
-                Department of Computer Science and Business Systems
-              </p>
+        <div className="relative z-10 flex h-full w-full flex-col justify-between items-center px-12 py-10 text-center text-sidebar-text">
+          {/* Top — centered RIT header */}
+          <div className="relative z-10 flex flex-col items-center text-left">
+            <div className="flex items-center gap-4">
+              <img
+                src="https://www.ritrjpm.ac.in/ritlogo.png"
+                alt="RIT Logo"
+                className="h-12 w-12 shrink-0 rounded-md bg-white object-contain p-0.5"
+              />
+              <div>
+                <p className="font-serif text-xl font-bold tracking-wide uppercase text-white">
+                  RAMCO INSTITUTE OF TECHNOLOGY
+                </p>
+                <p className="text-sm font-medium text-sidebar-text/90">
+                  Department of Computer Science and Business Systems
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="relative z-10 max-w-md">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-sidebar-active px-3 py-1 text-xs font-medium text-brass ring-1 ring-white/15">
-            CSBS Library Portal
-          </span>
+          {/* Center focal block — headline, subtitle, bullets over sky/mountain area */}
+          <div className="relative z-10 my-auto flex max-w-lg flex-col items-center text-center gap-4">
+            {/* CSBS Library Portal pill */}
+            <div className="relative z-10 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-sidebar-active px-3 py-1 text-xs font-medium text-brass ring-1 ring-white/15">
+                <span className="relative h-1.5 w-1.5 rounded-full bg-brass">
+                  <span className="absolute inset-0 rounded-full bg-white opacity-20 animate-pulse" />
+                </span>
+                CSBS DEPARTMENTAL LIBRARY · ACTIVE
+              </span>
+            </div>
 
-          <h2
-            className="mt-4 font-serif text-3xl font-normal leading-tight tracking-tight text-sidebar-text"
-            style={{
-              opacity: reduceMotion || mounted ? 1 : 0,
-              transform:
-                reduceMotion || mounted
-                  ? 'translateY(0)'
-                  : 'translateY(6px)',
-              transition: reduceMotion
-                ? 'none'
-                : 'opacity 1.1s ease-out, transform 1.1s ease-out',
-            }}
-          >
-            CSBS books, lab manuals, and circulation — in one place.
-          </h2>
+            <h2
+              className="font-serif text-3xl font-bold tracking-tight text-white drop-shadow-md lg:text-4xl leading-tight"
+            >
+              Unified access to departmental knowledge.
+            </h2>
 
-          <p className="mt-4 text-sm leading-relaxed text-sidebar-muted">
-            Built for Computer Science &amp; Business Systems students, faculty, and librarians at RIT, Rajapalayam.
+            <p className="mt-2 text-sm font-medium tracking-wide max-w-md opacity-95 drop-shadow-sm">
+              A centralized platform managing academic resources, circulation, and member records for the Department of Computer Science and Business Systems, RIT.
+            </p>
+
+            <ul className="mt-4 flex flex-col items-start gap-2 text-sm text-white">
+              {[
+                'Textbooks, laboratory manuals & archived project reports',
+                'Real-time catalog availability & reservation management',
+                'Automated circulation tracking & fine administration',
+              ].map((feature) => (
+                <li
+                  key={feature}
+                  className="flex items-center gap-2.5"
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-brass" />
+                  {feature}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Footer — centered bottom */}
+          <p className="text-xs text-sidebar-text/85 drop-shadow-sm">
+            © 2026 Ramco Institute of Technology · Mon–Sat, 9:00 AM – 4:30 PM.
           </p>
-
-          <ul className="mt-8 space-y-3 text-sm text-sidebar-text">
-            {[
-              'Books, lab manuals & project reports',
-              'Member borrowing history & reservations',
-              'Due-date tracking & fine records',
-            ].map((feature) => (
-              <li
-                key={feature}
-                className="flex items-center gap-2.5"
-              >
-                <ShieldCheck className="h-4 w-4 shrink-0 text-brass" />
-                {feature}
-              </li>
-            ))}
-          </ul>
         </div>
-
-        <p className="relative z-10 text-xs text-sidebar-muted">
-          © 2026 Ramco Institute of Technology · Mon–Sat, 9:00 AM – 4:30 PM.
-        </p>
       </div>
 
       {/* Right — form */}
